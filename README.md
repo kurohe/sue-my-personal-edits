@@ -1,4 +1,8 @@
-> "yeahhhhhhhhh, so here is what i changed, i ripped it apart and removed the video editor, the writer, ai integration, and that means the hand scanner, it will be too much of a chore to edit everything so i reduced it to only the features i use"
+This is an unofficial fork and is not affiliated with, endorsed by, or maintained by any contributors of Sue.
+
+This fork also deviates from the original project's intended purpose to better suit my personal needs. I intend to make my modifications publicly available in the hope that it may benefit the upstream project and its community.
+
+// TO-DO: make a proper README
 
 # Sue
 
