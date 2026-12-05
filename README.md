@@ -1,3 +1,8 @@
+This is an unofficial fork and is not affiliated with, endorsed by, or maintained by any contributors of Sue.
+
+This fork also deviates from the original project's intended purpose to better suit my personal needs. I intend to make my modifications publicly available in the hope that it may benefit the upstream project and its community.
+
+// TO-DO: make a proper README
 # Sue
 
 > "A jack of all trades is a master of none, but oftentimes better than a master of one."
