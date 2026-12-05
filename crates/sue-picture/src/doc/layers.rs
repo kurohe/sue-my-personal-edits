@@ -174,6 +174,23 @@ pub fn add_layers_pixels(
     Ok((spawns, ids))
 }
 
+/// A layer whose pixels are a mask for the layers below it in its folder
+/// (the Mask mode of a layer, `Bool`): where it is clear they show
+/// nothing, where it is opaque they show fully, and between, by its
+/// opacity. The layer itself is not drawn.
+pub const MASKING: &str = "layer.masking";
+
+/// `true` if `layer` is a mask for the layers below it.
+#[must_use]
+pub fn is_masking(arena: &Arena, layer: EntityId) -> bool {
+    arena
+        .get_by_id(layer)
+        .ok()
+        .and_then(|entity| entity.property(MASKING))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
 /// A layer the fill and auto select can refer to (Set as Reference Layer,
 /// `Bool`).
 pub const REFERENCE: &str = "layer.reference";

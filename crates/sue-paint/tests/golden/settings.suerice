@@ -140,13 +140,6 @@ selection_text = "#ffffff"     # Text inside a selection
 grid = "#474747"               # Grids and rulers
 shadow = "#141414"             # Shadow under floating surfaces
 
-[sue_writer]
-theme = "sue-theme"            # {sue-theme|gray|void|graphite|paper} Sue Writer's colors: Sue's own theme (follows it) or a preset
-smart_quotes = true            # Turn straight quotes into curly ones while typing
-dark_paper = false             # Show the page in the theme's dark colors instead of white paper
-spell_check = true             # Underline misspelled words while typing
-language = "sue"              # @text Language: sue follows Sue's language, a language tag sets this one apart
-
 [image_viewer]
 language = "sue"              # @text Language: sue follows Sue's language, a language tag sets this one apart
 
@@ -232,48 +225,6 @@ color_swap = "X"               # @keybind Swap Main and Sub Color
 color_transparent = "C"        # @keybind Drawing or Transparent Color
 brush_smaller = "["            # @keybind Smaller Brush
 brush_bigger = "]"             # @keybind Bigger Brush
-
-[sue_writer_keys]
-binder_new_folder = "Ctrl+Shift+N" # @keybind New Folder
-binder_new_doc = "Ctrl+N"      # @keybind New Document
-compile_open = "Ctrl+Shift+E"  # @keybind Compile
-compile_pdf = "Ctrl+P"         # @keybind PDF
-format_bold = "Ctrl+B or Ctrl+Shift+B"         # @keybind Bold
-format_italic = "Ctrl+I"       # @keybind Italic
-format_underline = "Ctrl+U"    # @keybind Underline
-format_strike = "Ctrl+Shift+X" # @keybind Strikethrough
-project_split = "Ctrl+Shift+K" # @keybind Split at Selection
-format_superscript = "Ctrl+Shift++ or Ctrl+Shift+=" # @keybind Superscript
-format_subscript = "Ctrl+="    # @keybind Subscript
-format_clear = "Ctrl+Space"    # @keybind Clear Direct Formatting
-align_center = "Ctrl+E"        # @keybind Center
-align_left = "Ctrl+L"          # @keybind Left
-align_right = "Ctrl+R"         # @keybind Right
-align_justify = "Ctrl+J"       # @keybind Justify
-style_heading1 = "Ctrl+Alt+1"  # @keybind Heading 1
-style_heading2 = "Ctrl+Alt+2"  # @keybind Heading 2
-style_heading3 = "Ctrl+Alt+3"  # @keybind Heading 3
-style_body = "Ctrl+Alt+0"      # @keybind Body Text
-insert_footnote = "Ctrl+Alt+F" # @keybind Footnote
-insert_endnote = "Ctrl+Alt+D"  # @keybind Endnote
-review_comment = "Ctrl+Alt+C"  # @keybind New Comment
-review_track = "Ctrl+Shift+C"  # @keybind Record Changes
-review_next_misspelling = "F7"  # @keybind Next Misspelling
-format_grow = "Ctrl+]"         # @keybind Grow Font
-format_shrink = "Ctrl+["       # @keybind Shrink Font
-insert_mark_nbsp = "Ctrl+Shift+Space" # @keybind Non-breaking Space
-insert_page_break = "Ctrl+Enter" # @keybind Page Break
-insert_link = "Ctrl+K"         # @keybind Link
-edit_find = "Ctrl+F"           # @keybind Find
-edit_replace = "Ctrl+H"        # @keybind Replace
-edit_find_previous = "Shift+F3" # @keybind Find Previous
-edit_find_next = "F3"          # @keybind Find Next
-view_composition = "F11"       # @keybind Composition Mode
-view_document = "Ctrl+1"       # @keybind Text
-view_corkboard = "Ctrl+2"      # @keybind Corkboard
-view_outliner = "Ctrl+3"       # @keybind Outliner
-project_snapshot = "Ctrl+5"    # @keybind Take Snapshot
-list_bullet = "Ctrl+Shift+L"   # @keybind Bulleted List
 
 [image_viewer_keys]
 viewer_next = "Right or Space" # @keybind Next Picture

@@ -87,6 +87,7 @@ window-maximize = Ingrandisci
 window-restore = Ripristina
 window-close = Chiudi
 pick-a-color = Scegli un colore
+color-hex-code = Codice colore esadecimale
 undo = Annulla
 nothing-to-undo = Niente da annullare
 redo = Ripeti

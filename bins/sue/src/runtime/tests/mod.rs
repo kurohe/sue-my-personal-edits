@@ -20,7 +20,6 @@ mod p6_tools_b;
 mod p81_bugs;
 mod p81_figures;
 mod p81_issue12;
-mod p81_scanner;
 mod p82_figures;
 mod p82_layers;
 mod p83_figures;
@@ -71,14 +70,11 @@ mod paint_touch;
 mod paint_vector_3d;
 mod paint_view;
 mod paint_window;
-mod rich_text;
 mod save;
 mod settings;
 mod settings_screens;
 mod shell;
 mod shell_polish;
-mod sve;
-mod sve_playback;
 mod tutorial_animate_2025;
 mod tutorial_animate_beginners;
 mod tutorial_crash_tips;
@@ -87,10 +83,6 @@ mod tutorial_timeline_pro_rigs;
 mod tutorial_workspace;
 mod v83_ui;
 mod windows;
-mod writer;
-mod writer_bars;
-mod writer_dialogs;
-mod writer_panes;
 
 /// Runs `step` (one frame) until every export running in the background
 /// has ended, then a few frames more, so each has said how it went.
@@ -269,28 +261,6 @@ pub(crate) fn hub_box(runtime: &Runtime, id: &str) -> Option<(egui::Rect, egui::
         .iter()
         .find(|(applet, _, _)| applet.as_str() == id)
         .map(|(_, rect, pin)| (*rect, *pin))
-}
-
-/// The first document's text and marks.
-pub(crate) fn doc_any(runtime: &Runtime) -> (String, sue_model::TextMarks) {
-    runtime
-        .engine
-        .world
-        .arena
-        .iter()
-        .find_map(|(_, entity)| {
-            let text = entity.string_buffer()?.as_str().to_owned();
-            text.contains("cat").then(|| {
-                (
-                    text,
-                    entity
-                        .ext::<sue_model::TextMarks>()
-                        .cloned()
-                        .unwrap_or_default(),
-                )
-            })
-        })
-        .unwrap()
 }
 
 /// Every piece of text one frame draws, with where it starts.

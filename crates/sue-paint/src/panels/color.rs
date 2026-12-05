@@ -2,9 +2,9 @@
 //! approximate colors. Every control is one of `sue_wm::ui`'s, so each
 //! takes the keyboard, shows its focus ring and names itself.
 
-use egui::{Align2, CornerRadius, Id, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use egui::{CornerRadius, Id, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use sue_wm::Theme;
-use sue_wm::ui::{self, Density, Radius, Space, TextRole};
+use sue_wm::ui::{self, Density, Radius, Space};
 
 use crate::color::{self, Hsv};
 use crate::colorsets::SliderMode;
@@ -17,102 +17,6 @@ const LABEL_ROWS: f32 = 0.9;
 
 /// How many colors a color slider's track is painted with.
 const STOPS: usize = 13;
-
-/// Where the Color Wheel palette puts its parts in `body`: the wheel as
-/// large as the palette allows, the main and sub color circles at its
-/// lower left, and the drawing color's red, green and blue as a small
-/// table at its lower right, so the three read as one balanced group.
-/// A palette too narrow for that puts the circles and the numbers in a
-/// row under the wheel.
-struct WheelLayout {
-    /// The wheel's square.
-    wheel: Rect,
-    /// The center of the main color circle (see `color_circles`).
-    main_at: egui::Pos2,
-    /// One cell per channel: the letter at its left, the number at its
-    /// right.
-    values: [Rect; 3],
-}
-
-impl WheelLayout {
-    fn new(ui: &Ui, body: Rect, theme: &Theme) -> Self {
-        // The color circles' reach around the main circle's center, as
-        // `color_circles` draws them: the sub circle down and right, the
-        // swap button above it, the transparent color under both.
-        let radius = theme.space(Space::S5);
-        let swap = theme.space(Space::S5) + theme.space(Space::S1);
-        let above = radius + swap * 0.85;
-        let below = radius * 3.2 + swap;
-        let reach = radius * 3.25;
-        let circles = vec2(reach, above + below);
-        // A number cell: a letter, a gap and three digits.
-        let font = theme.text_font(TextRole::Body);
-        let painter = ui.painter();
-        let measure = |text: &str| {
-            painter
-                .layout_no_wrap(text.to_owned(), font.clone(), theme.text)
-                .size()
-        };
-        let digits = measure("888");
-        let letter = measure("G");
-        let gap = theme.space(Space::S4);
-        let cell = vec2(
-            letter.x + theme.space(Space::S3) + digits.x,
-            digits.y.max(letter.y) + theme.space(Space::S2),
-        );
-        let row = Density::of(ui).control_height().max(cell.y);
-        // Beside: circles, wheel, numbers in one band.
-        let flanks = circles.x.max(cell.x) * 2.0 + gap * 2.0;
-        let beside = (body.width() - flanks).min(body.height());
-        // Under: the wheel above a band that holds the circles.
-        let under = body.width().min(body.height() - circles.y - gap);
-        if beside >= under {
-            let side = beside.max(circles.y);
-            let wheel = Rect::from_center_size(
-                pos2(body.center().x, body.top() + side / 2.0),
-                vec2(side, side),
-            );
-            // Both flanks sit on the wheel's lower edge, centered in the
-            // room beside it.
-            let flank = (wheel.left() - body.left()).max(circles.x);
-            let main_at = pos2(
-                body.left() + (flank - circles.x) / 2.0 + radius,
-                wheel.bottom() - below,
-            );
-            let x = wheel.right() + (body.right() - wheel.right() - cell.x) / 2.0;
-            let top = wheel.bottom() - row * 3.0;
-            let values = [0.0, 1.0, 2.0].map(|line| {
-                Rect::from_min_size(pos2(x, top + line * row + (row - cell.y) / 2.0), cell)
-            });
-            Self {
-                wheel,
-                main_at,
-                values,
-            }
-        } else {
-            let side = under.max(row * 3.0);
-            let wheel = Rect::from_min_size(
-                pos2(body.center().x - side / 2.0, body.top()),
-                vec2(side, side),
-            );
-            let band = wheel.bottom() + gap;
-            let main_at = pos2(wheel.left() + radius, band + above);
-            // The three cells spread over the rest of the wheel's width,
-            // level with the circles' middle.
-            let start = main_at.x + circles.x - radius + gap;
-            let room = (wheel.right() - start).max(cell.x * 3.0);
-            let step = (room - cell.x) / 2.0;
-            let y = band + circles.y / 2.0 - cell.y / 2.0;
-            let values = [0.0, 1.0, 2.0]
-                .map(|index| Rect::from_min_size(pos2(start + index * step, y), cell));
-            Self {
-                wheel,
-                main_at,
-                values,
-            }
-        }
-    }
-}
 
 /// The colors along a color slider's track: what `at(t)` gives from `t`
 /// 0 to 1.
@@ -155,34 +59,6 @@ fn slider_row(
 }
 
 impl SuePaint {
-    /// Opens Color Settings on the main or the sub color when its circle,
-    /// drawn by `color_circles` with the main one at `main_at` (in the
-    /// tool strip and under the Color Wheel), was double clicked. The
-    /// circles are found by the ids `color_circles` gives them.
-    pub(super) fn color_circles_double_click(&mut self, ui: &Ui, main_at: egui::Pos2) {
-        for (sub, tip) in [(false, tr!("main-color")), (true, tr!("sub-color"))] {
-            let id = Id::unique((
-                "sue-paint-color-circle",
-                tip.as_str(),
-                main_at.x as i32,
-                main_at.y as i32,
-            ));
-            let Some(response) = ui.ctx().read_response(id) else {
-                continue;
-            };
-            // Named, so assistive technology (and a test) finds it.
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &tip));
-            if response.double_clicked() {
-                self.open_color_settings(if sub {
-                    crate::dialogs::ColorTarget::Sub
-                } else {
-                    crate::dialogs::ColorTarget::Main
-                });
-                return;
-            }
-        }
-    }
-
     pub(crate) fn color_panel(&mut self, ui: &mut Ui, rect: Rect, theme: &Theme) {
         use crate::dock::Palette;
         let tabs = [
@@ -456,45 +332,32 @@ impl SuePaint {
         }
     }
 
-    fn color_wheel(&mut self, ui: &mut Ui, body: Rect, theme: &Theme) {
-        let layout = WheelLayout::new(ui, body, theme);
-        let area = layout.wheel;
-        let side = area.width();
+    /// The Color Wheel palette: just the wheel, as large as the palette
+    /// allows. The main and sub colors live in the tool strip and the
+    /// numbers in the Color Slider palette, so neither is repeated here.
+    fn color_wheel(&mut self, ui: &mut Ui, body: Rect, _theme: &Theme) {
+        // The ring shapes are round, as large as the palette allows; the
+        // square with a hue band stretches over all of it.
+        let stretched = sue_wm::wheel_shape(ui.ctx()) == sue_wm::WheelShape::Band;
+        let side = body.width().min(body.height());
+        let size = if stretched {
+            body.size()
+        } else {
+            vec2(side, side)
+        };
+        let area = Rect::from_center_size(body.center(), size);
         // Sue's own color wheel, the one every color control shares.
         let [r, g, b] = self.drawing_color();
         let mut rgba = [r, g, b, u8::MAX];
         let mut wheel = ui.new_child(UiBuilder::new().max_rect(area));
-        let pick = sue_wm::color_wheel(&mut wheel, Id::unique("sue-paint-wheel"), &mut rgba, side);
+        let pick =
+            sue_wm::color_wheel_sized(&mut wheel, Id::unique("sue-paint-wheel"), &mut rgba, size);
         if pick.changed {
             let [h, s, _] = sue_wm::hsv_of([rgba[0], rgba[1], rgba[2]]);
             if s > 0.0 {
                 self.hue = h;
             }
             self.set_drawing_color([rgba[0], rgba[1], rgba[2]]);
-        }
-        // The main and sub color beside (or under) the wheel, and the
-        // numbers of the drawing color.
-        self.color_circles(ui, layout.main_at, theme);
-        let rgb = self.drawing_color();
-        let font = theme.text_font(TextRole::Body);
-        let letters = [tr!("color-r"), tr!("color-g"), tr!("color-b")];
-        for ((value, letter), cell) in rgb.iter().zip(letters).zip(layout.values) {
-            // The letter at the cell's left, the number at its right, so
-            // the digits of the three line up whatever their count.
-            ui.painter().text(
-                cell.left_center(),
-                Align2::LEFT_CENTER,
-                letter,
-                font.clone(),
-                theme.text_muted(),
-            );
-            ui.painter().text(
-                cell.right_center(),
-                Align2::RIGHT_CENTER,
-                value.to_string(),
-                font.clone(),
-                theme.text,
-            );
         }
     }
 

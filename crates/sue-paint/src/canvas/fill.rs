@@ -3,8 +3,8 @@
 //!
 //! What a fill looks at is what the canvas shows at the frame shown (an
 //! animation's other cels stay out of it); where it lays its color is
-//! [`AreaTarget`]: the editing layer, or its mask while the mask is being
-//! edited, and the transparent color clears instead of painting.
+//! [`AreaTarget`]: the editing layer, and the transparent color clears
+//! instead of painting.
 
 use egui::Pos2;
 use sue_core::{Arena, EntityId};
@@ -21,55 +21,15 @@ use crate::tools::SubTool;
 /// Where a fill, a lasso fill or a gradient lays its color.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct AreaTarget {
-    /// The raster written: the editing layer, or its mask.
+    /// The raster written: the editing layer.
     pub(crate) id: EntityId,
     /// Where the raster's top left sits in the picture.
     pub(crate) offset: [i64; 2],
     /// The color laid (sRGB 0 to 1); `None` clears (the transparent
-    /// color, or hiding on a mask).
+    /// color).
     pub(crate) color: Option<[f32; 3]>,
     /// The layer's alpha is kept (Lock Transparent Pixels).
     pub(crate) alpha_lock: bool,
-    /// The raster is the layer's mask.
-    pub(crate) mask: bool,
-}
-
-/// The pixels of raster `id` laid at `offset` on a picture of `size`
-/// (straight RGBA8), clear around them.
-fn placed(arena: &Arena, id: EntityId, offset: [i64; 2], size: [u32; 2]) -> Option<Vec<u8>> {
-    let raster = doc::raster(arena, id)?;
-    let (width, height) = (raster.width(), raster.height());
-    // A gray mask reads as white whose alpha is how much shows.
-    let bytes: std::borrow::Cow<'_, [u8]> = if raster.format() == sue_core::PixelFormat::Gray8 {
-        raster
-            .bytes()?
-            .iter()
-            .flat_map(|value| [u8::MAX, u8::MAX, u8::MAX, *value])
-            .collect::<Vec<u8>>()
-            .into()
-    } else {
-        raster.bytes()?.into()
-    };
-    if offset == [0, 0] && [width, height] == size {
-        return Some(bytes.into_owned());
-    }
-    let mut out = vec![0_u8; size[0] as usize * size[1] as usize * 4];
-    for y in 0..height {
-        let py = i64::from(y) + offset[1];
-        if py < 0 || py >= i64::from(size[1]) {
-            continue;
-        }
-        for x in 0..width {
-            let px = i64::from(x) + offset[0];
-            if px < 0 || px >= i64::from(size[0]) {
-                continue;
-            }
-            let from = ((y * width + x) * 4) as usize;
-            let to = ((py as u32 * size[0] + px as u32) * 4) as usize;
-            out[to..to + 4].copy_from_slice(&bytes[from..from + 4]);
-        }
-    }
-    Some(out)
 }
 
 /// `true` if pixel `b` of `reference` (straight RGBA8) is like pixel `a`
@@ -95,28 +55,15 @@ fn like(reference: &[u8], a: usize, b: usize, tolerance: f32) -> bool {
 
 impl SuePaint {
     /// Where a fill lays its color now, or why it cannot: the editing
-    /// layer, or its mask while Edit Mask is on. On a mask any color
-    /// shows the layer and the transparent color hides it, as brushes do
-    /// there.
+    /// layer.
     pub(crate) fn area_target(&self, arena: &Arena) -> Result<AreaTarget, String> {
-        let info = self.mask_paintable(arena)?;
+        let info = self.paintable(arena)?;
         let clear = self.transparent;
-        let editing_mask = self.doc().is_some_and(|doc| doc.mask_edit);
-        if editing_mask && let Some(mask) = doc::mask_of(arena, info.id) {
-            return Ok(AreaTarget {
-                id: mask,
-                offset: doc::mask_offset(arena, info.id).unwrap_or(info.style.offset),
-                color: (!clear).then_some([1.0; 3]),
-                alpha_lock: false,
-                mask: true,
-            });
-        }
         Ok(AreaTarget {
             id: info.id,
             offset: info.style.offset,
             color: (!clear).then(|| color::unit(self.drawing_color())),
             alpha_lock: info.alpha_locked,
-            mask: false,
         })
     }
 
@@ -133,7 +80,7 @@ impl SuePaint {
     }
 
     /// What Fill and Auto Select look at, as straight RGBA8 picture
-    /// pixels: the editing layer (or the mask being edited) alone, or the
+    /// pixels: the editing layer alone, or the
     /// layers `sub` refers to as the frame shown shows them.
     pub(in crate::canvas) fn fill_reference(
         &self,
@@ -143,10 +90,7 @@ impl SuePaint {
     ) -> Option<Vec<u8>> {
         let picture_id = self.picture()?;
         match sub.referred() {
-            fill::Refer::Editing => match self.area_target(arena) {
-                Ok(target) if target.mask => placed(arena, target.id, target.offset, size),
-                _ => self.layer_on_picture(arena, size),
-            },
+            fill::Refer::Editing => self.layer_on_picture(arena, size),
             // Fill up to vector path: vector layers as their lines' paths.
             refer if self.fill_vector_path && sub.tool == crate::tools::Tool::Fill => {
                 let picked = self.doc().map(|doc| doc.picked.clone()).unwrap_or_default();
@@ -253,7 +197,6 @@ impl SuePaint {
             offset,
             color,
             alpha_lock,
-            mask: on_mask,
         } = target;
         match doc::rewrite(
             &cx.world.arena,
@@ -295,7 +238,7 @@ impl SuePaint {
             },
         ) {
             Ok(Some(edit)) => {
-                if Self::apply(cx, edit) && color.is_some() && !on_mask {
+                if Self::apply(cx, edit) && color.is_some() {
                     self.recent.push(self.drawing_color());
                 }
             }
@@ -372,12 +315,7 @@ impl SuePaint {
                 self.frame_view(&cx.world.arena).as_ref(),
             );
             if sub.mode == crate::tools::PAINT_UNPAINTED {
-                let editing = if target.mask {
-                    placed(&cx.world.arena, target.id, target.offset, size)
-                } else {
-                    self.layer_on_picture(&cx.world.arena, size)
-                };
-                let Some(layer) = editing else {
+                let Some(layer) = self.layer_on_picture(&cx.world.arena, size) else {
                     return;
                 };
                 fill::unpainted(&layer, &reference, size, &lasso)
@@ -406,12 +344,7 @@ impl SuePaint {
                 let mut enclosed =
                     fill::enclosed(others.as_ref().unwrap_or(&reference), size, &lasso);
                 if sub.close_target != fill::Target::All {
-                    let editing = if target.mask {
-                        placed(&cx.world.arena, target.id, target.offset, size)
-                    } else {
-                        self.layer_on_picture(&cx.world.arena, size)
-                    };
-                    let Some(layer) = editing else {
+                    let Some(layer) = self.layer_on_picture(&cx.world.arena, size) else {
                         return;
                     };
                     for (index, value) in enclosed.iter_mut().enumerate() {

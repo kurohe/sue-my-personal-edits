@@ -1526,6 +1526,12 @@ impl Toolbox {
             && let Some(slot) = self.home(tool)
         {
             self.current = slot;
+            let entry = &mut self.slots[slot];
+            if entry.kind != tool
+                && let Some(at) = entry.subs.iter().position(|sub| sub.tool == tool)
+            {
+                entry.picked = at;
+            }
         }
     }
 
@@ -2230,10 +2236,6 @@ mod tests {
             assert!(!toolbox.subs(tool).is_empty(), "{tool:?}");
             assert!(!tool.label().is_empty());
         }
-        assert_eq!(toolbox.tool(), Tool::Pen);
-        toolbox.cycle('P');
-        assert_eq!(toolbox.tool(), Tool::Pencil);
-        toolbox.cycle('P');
         assert_eq!(toolbox.tool(), Tool::Pen);
         toolbox.cycle('E');
         assert_eq!(toolbox.tool(), Tool::Eraser);

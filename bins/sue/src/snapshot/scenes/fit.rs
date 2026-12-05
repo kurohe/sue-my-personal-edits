@@ -85,10 +85,6 @@ fn one_size(tour: &mut Tour<'_>, name: &str) -> Result<(), String> {
     super::to_the_hub(tour);
     tour.settle();
     tour.shoot(&format!("fit-{name}-hub"))?;
-    let writer = tour.writer.clone();
-    tour.request(ShellRequest::Open(writer));
-    tour.settle();
-    tour.shoot(&format!("fit-{name}-writer"))?;
     super::to_the_hub(tour);
     tour.settle();
     Ok(())

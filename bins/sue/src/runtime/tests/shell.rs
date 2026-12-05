@@ -229,15 +229,6 @@ fn files_open_through_the_system_dialog_in_the_studio_or_tool_that_takes_them() 
         Some(picture.display().to_string().as_str()),
         "Sue Paint shows the file"
     );
-    // Text goes to Sue Writer.
-    let notes = root.join("notes.md");
-    std::fs::write(&notes, "# Hello\n\nSome *words*.\n").unwrap();
-    runtime.open_path(&notes, &mut NoTextures, start);
-    assert_eq!(
-        runtime.shell.page().map(AppletId::as_str),
-        Some(sue_writer::ID)
-    );
-
     // Nothing opens an unknown file, and it does not stay behind.
     let data = root.join("data.bin");
     std::fs::write(&data, [0_u8, 1, 2, 3, 255, 254, 0, 7].repeat(64)).unwrap();
@@ -437,22 +428,6 @@ fn the_sue_menu_follows_the_context_and_sends_work_between_studios() {
         );
     }
 
-    // The picture goes to Sue Writer by its id: no file is written.
-    let files_before =
-        std::fs::read_dir(&runtime.engine.catalog.folders["home"]).map_or(0, Iterator::count);
-    let sent = runtime.with_shell(&mut NoTextures, start, |shell, io, now| {
-        shell.sue_menu_pick(&["Send To", "Sue Writer"], io, now)
-    });
-    assert!(sent);
-    frames(&mut runtime, &ctx, size, start, |_| Vec::new());
-    let writer = AppletId::new(sue_writer::ID).unwrap();
-    assert_eq!(runtime.shell.page(), Some(&writer));
-    assert_eq!(
-        std::fs::read_dir(&runtime.engine.catalog.folders["home"]).map_or(0, Iterator::count),
-        files_before,
-        "sending work exports nothing"
-    );
-
     // Open In goes back to Sue Paint on the very same picture; the Hub
     // item goes home.
     runtime.request(
@@ -607,9 +582,9 @@ fn the_sue_menu_speaks_sues_language_and_a_tool_can_keep_its_own() {
     assert!(labels.contains(&settings), "{labels:?}");
     runtime.shell.dismiss_overlays();
 
-    // Sue Writer set apart in Spanish: what it says is Spanish, while
+    // Sue Paint set apart in Spanish: what it says is Spanish, while
     // Sue's own menu stays Japanese.
-    let writer = AppletId::new(sue_writer::ID).unwrap();
+    let writer = AppletId::new(sue_paint::ID).unwrap();
     runtime
         .engine
         .world

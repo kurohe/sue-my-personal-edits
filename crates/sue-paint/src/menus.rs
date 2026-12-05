@@ -60,8 +60,8 @@ pub fn commands(menus: &[Menu]) -> Vec<(String, String)> {
 /// The items of Window, Workspace in Clip Studio Paint's order: Reset to
 /// Default, Register Workspace, Manage Workspaces, Sue's Use Current
 /// Workspace as Default, Reload with the name of the workspace in use
-/// (`current`), then the workspaces Sue Paint ships and the registered
-/// ones (`names`), the one in use checked by its state.
+/// (`current`), then the registered ones (`names`, Illustration and
+/// Animation among them), the one in use checked by its state.
 #[must_use]
 pub fn workspace_items(names: &[String], current: Option<&str>) -> Vec<MenuItem> {
     let mut items = vec![
@@ -78,12 +78,6 @@ pub fn workspace_items(names: &[String], current: Option<&str>) -> Vec<MenuItem>
         },
         SEP,
     ];
-    items.extend(crate::extras::PRESETS.iter().map(|preset| {
-        named(
-            &sue_lang::text_or("paint", preset.label, preset.id),
-            &format!("window.workspace.preset.{}", preset.id),
-        )
-    }));
     if !names.is_empty() {
         items.push(SEP);
     }
@@ -817,18 +811,6 @@ pub fn menus() -> Vec<Menu> {
                 item("layer.hide_drafts"),
                 SEP,
                 sub(
-                    &tr!("layer-mask"),
-                    vec![
-                        item("layer.mask.outside"),
-                        item("layer.mask.inside"),
-                        item("layer.mask.delete"),
-                        item("layer.mask.apply"),
-                        SEP,
-                        item("layer.mask.toggle"),
-                        item("layer.mask.edit"),
-                    ],
-                ),
-                sub(
                     &tr!("ruler-frame"),
                     vec![
                         item("layer.ruler.delete"),
@@ -857,6 +839,7 @@ pub fn menus() -> Vec<Menu> {
                         item("layer.toggle.clip"),
                         item("layer.toggle.reference"),
                         item("layer.toggle.draft"),
+                        item("layer.toggle.mask"),
                         item("layer.toggle.lock"),
                         item("layer.toggle.lock_alpha"),
                         SEP,
@@ -866,19 +849,8 @@ pub fn menus() -> Vec<Menu> {
                         item("layer.palette_on_canvas"),
                     ],
                 ),
-                sub(
-                    &tr!("change-palette-color"),
-                    vec![
-                        item("layer.palette_color.none"),
-                        SEP,
-                        item("layer.palette_color.red"),
-                        item("layer.palette_color.orange"),
-                        item("layer.palette_color.yellow"),
-                        item("layer.palette_color.green"),
-                        item("layer.palette_color.blue"),
-                        item("layer.palette_color.purple"),
-                    ],
-                ),
+                item("layer.palette_color.choose"),
+                item("layer.palette_color.none"),
                 item("layer.properties"),
                 item("layer.comps"),
                 SEP,

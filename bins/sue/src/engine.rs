@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use sue_core::UndoStack;
 use sue_platform::{
-    AudioConfig, AudioSink, FormFactor, HardwareCapabilities, OsFamily, PlatformHost,
-    PlatformPaths, RealtimeStatus, write_atomic,
+    AudioConfig, AudioSink, FormFactor, HardwareCapabilities, PlatformHost, PlatformPaths,
+    RealtimeStatus, write_atomic,
 };
 use sue_rice::{
     DEFAULT_RICE, HardwareProfile, RiceDeclaration, RiceParameter, RiceSchema, builtin_presets,
@@ -199,8 +199,6 @@ pub struct BootOptions {
 
 /// Every subsystem, booted and connected.
 pub struct Engine {
-    /// Operating system.
-    pub os: OsFamily,
     /// Device form factor.
     pub form_factor: FormFactor,
     /// Hardware capabilities.
@@ -320,7 +318,6 @@ impl Engine {
             ..World::default()
         };
         let mut engine = Self {
-            os: host.os(),
             form_factor: host.form_factor(),
             capabilities: host.capabilities().clone(),
             paths,
@@ -958,7 +955,7 @@ fn recover(path: &Path, text: &str, error: &str) -> Result<(RiceSchema, RiceSour
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use sue_platform::HeadlessHost;
+    use sue_platform::{HeadlessHost, OsFamily};
 
     fn every_declaration() -> Vec<RiceDeclaration> {
         let mut declarations = sue_wm::rice_declarations();
@@ -1053,7 +1050,7 @@ pub(crate) mod tests {
         };
         assert_eq!(
             pages(AppletRole::Studio),
-            ["Sue Paint", "Sue Writer", "Sue VE"]
+            ["Sue Paint"]
         );
         // Sue ships no tool of its own; a package may add one.
         assert_eq!(pages(AppletRole::Tool), Vec::<String>::new());
@@ -1063,7 +1060,7 @@ pub(crate) mod tests {
             .iter()
             .map(|choice| choice.value.as_str())
             .collect();
-        assert_eq!(pins, ["", "sue-paint", "sue-writer", "sue-ve"]);
+        assert_eq!(pins, ["", "sue-paint"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1132,8 +1129,6 @@ pub(crate) mod tests {
                 "Sound",
                 "Files",
                 "Sue Paint",
-                "Sue Writer",
-                "Sue VE",
                 "Keyboard Shortcuts",
                 "Packages",
                 "Advanced"

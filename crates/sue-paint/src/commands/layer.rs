@@ -27,13 +27,6 @@ fn selection(paint: &SuePaint) -> bool {
     paint.doc().is_some_and(|doc| doc.selection.is_some())
 }
 
-/// The current layer has a mask.
-fn masked(paint: &SuePaint, facts: &Facts<'_>) -> bool {
-    paint
-        .layer_info(facts.arena)
-        .is_some_and(|info| doc::mask_of(facts.arena, info.id).is_some())
-}
-
 /// Works on a raster layer.
 fn on_raster(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     when(raster(paint, facts))
@@ -166,44 +159,6 @@ fn rasterize_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemStat
             || crate::vector::is_vector(facts.arena, layer)
             || SuePaint::is_file_object(facts.arena, layer)
     }))
-}
-
-/// Mask Outside Selection works on a raster layer without a mask; Mask
-/// Selection needs a selection too. Either is checked while there is a
-/// mask.
-fn new_mask_state(paint: &SuePaint, facts: &Facts<'_>, call: Call<'_>) -> ItemState {
-    let masked = masked(paint, facts);
-    // Any layer takes a mask but the paper: a raster layer, a folder, a
-    // correction layer.
-    let maskable = paint
-        .layer_info(facts.arena)
-        .is_some_and(|info| info.kind != LayerKind::Paper);
-    let mut state =
-        when(maskable && !masked && (call.name == "layer.mask.outside" || selection(paint)));
-    state.checked = Some(masked);
-    state
-}
-
-fn has_mask_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    when(masked(paint, facts))
-}
-
-fn mask_on_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    match paint
-        .layer_info(facts.arena)
-        .filter(|info| doc::mask_of(facts.arena, info.id).is_some())
-    {
-        Some(info) => flag(doc::mask_on(facts.arena, info.id)),
-        None => ItemState::off(),
-    }
-}
-
-fn mask_edit_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    if masked(paint, facts) {
-        flag(paint.doc().is_some_and(|doc| doc.mask_edit))
-    } else {
-        ItemState::off()
-    }
 }
 
 fn show_rulers_state(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemState {
@@ -692,88 +647,41 @@ fn toggle_clip(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     paint.toggle_layer(cx, picture::CLIP, false);
 }
 
-/// A mask on the current layer that shows what is selected (or all of
-/// it, with no selection), or, `inside`, hides what is selected.
-fn new_mask(paint: &mut SuePaint, cx: &mut AppletContext<'_>, inside: bool) {
+/// Checked while the current layer is a mask layer.
+fn mask_layer_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
+    paint
+        .layer_info(facts.arena)
+        .filter(|info| info.kind == LayerKind::Raster && !doc::is_folder(facts.arena, info.id))
+        .map_or(ItemState::off(), |info| {
+            flag(doc::is_masking(facts.arena, info.id))
+        })
+}
+
+/// Set as Mask Layer: the current layer's pixels mask the layers below
+/// it in its folder, as the Mask mode of the layer list does; a mask
+/// layer is not a draft or a reference too.
+fn toggle_mask_layer(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     let Some(layer) = paint.layer() else {
         return;
     };
-    let selection = paint.doc().and_then(|doc| doc.selection.clone());
-    if inside && selection.is_none() {
-        cx.fail(tr!("select-what-to-hide-first"));
-        return;
-    }
-    let show = |x: i64, y: i64| {
-        let cover = selection.as_ref().map_or(1.0, |selection| {
-            if x < 0 || y < 0 {
-                0.0
-            } else {
-                selection.at(x as u32, y as u32)
-            }
-        });
-        if inside { 1.0 - cover } else { cover }
-    };
-    match doc::new_mask(&cx.world.arena, layer, show) {
-        Ok((edit, _)) => {
-            SuePaint::apply(cx, edit);
-            // As in Clip Studio Paint, the new mask is what the tools
-            // draw on next: transparent hides, a color shows.
-            if let Some(doc) = paint.doc_mut() {
-                doc.mask_edit = true;
+    let on = doc::is_masking(&cx.world.arena, layer);
+    let mut edit = doc::set(layer, doc::MASKING, !on);
+    if !on {
+        for key in [picture::DRAFT, doc::REFERENCE] {
+            let now = cx
+                .world
+                .arena
+                .get_by_id(layer)
+                .ok()
+                .and_then(|entity| entity.property(key))
+                .and_then(sue_core::Value::as_bool)
+                .unwrap_or(false);
+            if now {
+                edit = edit.then(SetProperty::new(layer, key, false));
             }
         }
-        Err(error) => cx.fail(error),
     }
-}
-
-fn mask_outside(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    new_mask(paint, cx, false);
-}
-
-fn mask_inside(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    new_mask(paint, cx, true);
-}
-
-fn mask_delete(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if let Some(edit) = paint
-        .layer()
-        .and_then(|layer| doc::delete_mask(&cx.world.arena, layer))
-    {
-        SuePaint::apply(cx, edit);
-        if let Some(doc) = paint.doc_mut() {
-            doc.mask_edit = false;
-        }
-    }
-}
-
-fn mask_apply(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if let Some(layer) = paint.layer() {
-        match doc::apply_mask(&cx.world.arena, layer) {
-            Ok(edit) => {
-                SuePaint::apply(cx, edit);
-                if let Some(doc) = paint.doc_mut() {
-                    doc.mask_edit = false;
-                }
-            }
-            Err(error) => cx.fail(error),
-        }
-    }
-}
-
-fn mask_toggle(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    if let Some(layer) = paint.layer() {
-        let on = doc::mask_on(&cx.world.arena, layer);
-        SuePaint::apply(cx, doc::set(layer, doc::MASK_ON, !on));
-    }
-}
-
-fn mask_edit(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let masked = paint
-        .layer()
-        .is_some_and(|layer| doc::mask_of(&cx.world.arena, layer).is_some());
-    if let Some(doc) = paint.doc_mut() {
-        doc.mask_edit = masked && !doc.mask_edit;
-    }
+    SuePaint::apply(cx, edit);
 }
 
 fn toggle_draft(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
@@ -1235,13 +1143,15 @@ fn merge_selected(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>)
     }
 }
 
-/// Change Palette Color: the offered color the command is named after
-/// (`layer.palette_color.<name>`, `none` for No Palette Color), on every
+/// Change Palette Color: the color popup, for the current and every
 /// picked layer.
-fn palette_color(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    if let Some(name) = call.name.strip_prefix("layer.palette_color.") {
-        paint.set_palette_color_named(cx, name);
-    }
+fn choose_palette_color(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
+    paint.open_palette_color_settings(&cx.world.arena);
+}
+
+/// No Palette Color, on the current and every picked layer.
+fn no_palette_color(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
+    paint.clear_palette_color(cx);
 }
 
 /// Convert Layer: its dialog, set to the kind the layer is not.
@@ -1374,24 +1284,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         hide_drafts,
     )
     .icon("layer-draft"),
-    c("layer.mask.outside", "mask-outside-selection", mask_outside)
-        .icon("layer-mask-new")
-        .state(new_mask_state),
-    c("layer.mask.inside", "mask-selection", mask_inside)
-        .icon("layer-mask-new")
-        .state(new_mask_state),
-    c("layer.mask.delete", "delete-mask", mask_delete)
-        .icon("delete")
-        .state(has_mask_state),
-    c("layer.mask.apply", "apply-mask-to-layer", mask_apply)
-        .icon("layer-mask-apply")
-        .state(has_mask_state),
-    c("layer.mask.toggle", "enable-mask", mask_toggle)
-        .icon("layer-mask")
-        .state(mask_on_state),
-    c("layer.mask.edit", "edit-mask", mask_edit)
-        .icon("edit")
-        .state(mask_edit_state),
     c("layer.ruler.delete", "delete-ruler", delete_ruler)
         .icon("delete")
         .state(delete_ruler_state),
@@ -1443,6 +1335,9 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
     )
     .icon("layer-reference")
     .state(reference_state),
+    c("layer.toggle.mask", "set-as-mask-layer", toggle_mask_layer)
+        .icon("layer-mask")
+        .state(mask_layer_state),
     c("layer.toggle.draft", "set-as-draft-layer", toggle_draft)
         .icon("layer-draft")
         .state(draft_state),
@@ -1541,45 +1436,15 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
     .icon("layer-new-vector")
     .state(crate::canvas::lines::on_vector_layer),
     c(
+        "layer.palette_color.choose",
+        "change-palette-color",
+        choose_palette_color,
+    )
+    .icon("palette-color-set"),
+    c(
         "layer.palette_color.none",
         "no-palette-color",
-        palette_color,
-    )
-    .icon("palette-color-set"),
-    c(
-        "layer.palette_color.red",
-        "palette-color-red",
-        palette_color,
-    )
-    .icon("palette-color-set"),
-    c(
-        "layer.palette_color.orange",
-        "palette-color-orange",
-        palette_color,
-    )
-    .icon("palette-color-set"),
-    c(
-        "layer.palette_color.yellow",
-        "palette-color-yellow",
-        palette_color,
-    )
-    .icon("palette-color-set"),
-    c(
-        "layer.palette_color.green",
-        "palette-color-green",
-        palette_color,
-    )
-    .icon("palette-color-set"),
-    c(
-        "layer.palette_color.blue",
-        "palette-color-blue",
-        palette_color,
-    )
-    .icon("palette-color-set"),
-    c(
-        "layer.palette_color.purple",
-        "palette-color-purple",
-        palette_color,
+        no_palette_color,
     )
     .icon("palette-color-set"),
     // Ruler/Frame's links (FGV-1).

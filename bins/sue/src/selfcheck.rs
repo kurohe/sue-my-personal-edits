@@ -1,15 +1,11 @@
 //! The headless self-check: exercises every subsystem through the shared
 //! engine state, proving they work and that they talk to each other.
 
-use std::f32::consts::TAU;
 use std::fmt;
 use std::time::Duration;
 
-use sue_ai::{
-    AiTask, ComputeBackend, GgufHeader, LocalModelRegistry, MidSideStemSplit, ZeroCopyTensorTask,
-};
 use sue_core::txn::{AttachProjection, InsertText};
-use sue_core::{Arena, ComponentKind, PCMFloat1D, Projection, StringBuffer, TimeSpan, UndoStack};
+use sue_core::{Arena, ComponentKind, Projection, StringBuffer, TimeSpan, UndoStack};
 use sue_io::{
     IngestOptions, IngestRoute, IngestView, JxlPipeline, NativeFormat, NativeJxlPipeline,
     ProgressiveTarget, StructuredFormat, TileCache, TileKey, ingest_bytes, sniff_stream,
@@ -93,18 +89,15 @@ type CheckFn = fn(&mut Subject) -> Result<String, String>;
 
 /// Runs every check against `subject`, in dependency order.
 pub fn run(subject: &mut Subject) -> Report {
-    let checks: [(&'static str, CheckFn); 11] = [
+    let checks: [(&'static str, CheckFn); 8] = [
         ("platform", check_platform),
         ("rice", check_rice),
         ("arena", check_arena),
         ("sniffer", check_sniffer),
         ("packages", check_packages),
-        ("ai", check_ai),
         ("window manager", check_window_manager),
         ("backbone", check_backbone),
         ("sue paint", check_paint_studio),
-        ("sue writer", check_writer_studio),
-        ("sue ve", check_ve_studio),
     ];
     Report {
         checks: checks
@@ -482,79 +475,6 @@ fn check_packages(_subject: &mut Subject) -> Result<String, String> {
     ))
 }
 
-fn check_ai(subject: &mut Subject) -> Result<String, String> {
-    let engine = &mut subject.runtime.engine;
-    let available = ComputeBackend::detect_available(engine.os, &engine.capabilities);
-
-    let mut header = b"GGUF".to_vec();
-    header.extend_from_slice(&3_u32.to_le_bytes());
-    header.extend_from_slice(&291_u64.to_le_bytes());
-    header.extend_from_slice(&24_u64.to_le_bytes());
-    let gguf = GgufHeader::parse(&header).map_err(text)?;
-
-    let mut registry = LocalModelRegistry::new();
-    registry
-        .register(MidSideStemSplit::descriptor())
-        .map_err(text)?;
-    let budget = engine.capabilities.memory_bytes.unwrap_or(u64::MAX);
-    let selection = registry
-        .select(AiTask::StemSeparation, &available, budget)
-        .ok_or("no stem separator fits this device")?;
-    ensure(
-        selection.model.id == MidSideStemSplit::ID,
-        "unexpected model selected",
-    )?;
-
-    let frames = 4_800;
-    let samples: Vec<f32> = (0..frames)
-        .flat_map(|frame| {
-            let phase = TAU * 440.0 * frame as f32 / 48_000.0;
-            [phase.sin(), 0.5 * phase.sin() + 0.25 * (3.0 * phase).sin()]
-        })
-        .collect();
-    let arena = &mut engine.world.arena;
-    let mix = arena.spawn(
-        "mix.wav",
-        PCMFloat1D::new(48_000, 2, samples).map_err(text)?,
-    );
-    let stems = arena.spawn(
-        "stems.wav",
-        PCMFloat1D::silence(48_000, 2, frames).map_err(text)?,
-    );
-    let report = MidSideStemSplit
-        .run(arena, mix, stems, &available)
-        .map_err(text)?;
-
-    let read = |handle| -> Result<Vec<f32>, String> {
-        let entity = arena.get(handle).map_err(text)?;
-        let pcm = entity
-            .component(ComponentKind::PCMFloat1D)
-            .and_then(|data| data.as_pcm());
-        Ok(pcm.ok_or("missing audio")?.samples().to_vec())
-    };
-    let (mix_samples, stem_samples) = (read(mix)?, read(stems)?);
-    let exact = mix_samples
-        .chunks(2)
-        .zip(stem_samples.chunks(2))
-        .all(|(lr, ms)| {
-            (lr[0] - (ms[0] + ms[1])).abs() < 1e-6 && (lr[1] - (ms[0] - ms[1])).abs() < 1e-6
-        });
-    ensure(exact, "stems do not reconstruct the mix")?;
-    ensure(report.bytes_copied == 0, "the kernel copied buffers")?;
-
-    let names: Vec<&str> = available.iter().map(|backend| backend.name()).collect();
-    Ok(format!(
-        "backends [{}]; GGUF v{} header ({} tensors) parsed; {} on {}; {} samples in place, {} bytes copied",
-        names.join(", "),
-        gguf.version,
-        gguf.tensor_count,
-        selection.model.id,
-        selection.backend,
-        report.elements_written,
-        report.bytes_copied
-    ))
-}
-
 /// The headless clock's zero, so egui sees one monotonic time across runs.
 static ORIGIN: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
 
@@ -710,87 +630,6 @@ fn hub_box(runtime: &Runtime, applet: &str) -> Option<(egui::Rect, egui::Rect)> 
         .map(|(_, rect, pin)| (*rect, *pin))
 }
 
-/// The pin in the live rice.
-fn pin_of(runtime: &Runtime) -> String {
-    runtime
-        .engine
-        .world
-        .rice
-        .get_str(sue_wm::PIN_KEY)
-        .unwrap_or_default()
-        .to_owned()
-}
-
-/// Pins Sue Writer with a click on its pin in the Hub, then walks the pin
-/// through the global undo keys. The pin is set back afterwards whatever
-/// happens, so the self-check never leaves one in the rice.
-fn check_pin(
-    runtime: &mut Runtime,
-    ctx: &egui::Context,
-    clock: &mut Instant,
-) -> Result<(), String> {
-    let before = pin_of(runtime);
-    let outcome = (|| {
-        let (_, pin) = hub_box(runtime, sue_writer::ID).ok_or("the Hub has no Sue Writer")?;
-        click_at(runtime, ctx, clock, pin.center());
-        ensure(
-            pin_of(runtime) == sue_writer::ID,
-            "the pin did not pin Sue Writer",
-        )?;
-        ensure(
-            runtime.shell.hub_open(),
-            "the pin opened the studio instead of pinning it",
-        )?;
-        ensure(
-            sue_wm::pinned(&runtime.engine.world.rice, &runtime.applets).as_ref()
-                == Some(&sue_wm::AppletId::new(sue_writer::ID).map_err(text)?),
-            "the pinned studio is not the one Sue would open into",
-        )?;
-        run_frames(
-            runtime,
-            ctx,
-            clock,
-            vec![key(egui::Key::Z, egui::Modifiers::COMMAND)],
-        );
-        ensure(
-            pin_of(runtime) == before,
-            "Ctrl+Z did not take the pin away",
-        )?;
-        run_frames(
-            runtime,
-            ctx,
-            clock,
-            vec![key(egui::Key::Y, egui::Modifiers::COMMAND)],
-        );
-        ensure(
-            pin_of(runtime) == sue_writer::ID,
-            "Ctrl+Y did not pin it again",
-        )?;
-        // One pin at a time: pinning Sue Paint moves it.
-        let (_, pin) = hub_box(runtime, sue_paint::ID).ok_or("the Hub has no Sue Paint")?;
-        click_at(runtime, ctx, clock, pin.center());
-        ensure(
-            pin_of(runtime) == sue_paint::ID,
-            "pinning the other studio did not move the pin to it",
-        )?;
-        // A second click on the same pin takes it away.
-        click_at(runtime, ctx, clock, pin.center());
-        ensure(pin_of(runtime).is_empty(), "the pin did not come off")
-    })();
-    if pin_of(runtime) != before {
-        runtime
-            .engine
-            .history
-            .apply(
-                &mut runtime.engine.world,
-                RiceEdit(SetRiceValue::new(sue_wm::PIN_KEY, RiceValue::Text(before))),
-            )
-            .map_err(text)?;
-        run_frames(runtime, ctx, clock, Vec::new());
-    }
-    outcome
-}
-
 /// Opens a PNG written into `dir` the way opening the file from outside
 /// does, and saves the canvas Sue Paint makes of it as JPEG XL through
 /// Save As. The JPEG XL must hold the PNG's pixels.
@@ -875,8 +714,6 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
     let mut clock = (*ORIGIN).max(Instant::now());
     let mut tex = NoTextures;
     let paint = sue_wm::AppletId::new(sue_paint::ID).map_err(text)?;
-    let writer = sue_wm::AppletId::new(sue_writer::ID).map_err(text)?;
-
     // Sue opens on the Hub: a box for every studio, and for every tool a
     // package adds (Sue itself ships none).
     let roles = |role: AppletRole| runtime.applets.with_role(role).count();
@@ -886,7 +723,7 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
         roles(AppletRole::Window),
     );
     ensure(
-        studios >= 2 && windows == 1,
+        studios >= 1 && windows == 1,
         "the studios and Settings are not all installed",
     )?;
     // Sue opens on the Hub, or straight into what is pinned there (the
@@ -959,9 +796,6 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
         "the Sue button is not in the window's top left corner",
     )?;
 
-    // The pin, one at a time, through the undo keys.
-    check_pin(runtime, &ctx, &mut clock)?;
-
     // A click on a box opens its studio, gliding in over the Hub; on
     // legacy hardware it snaps.
     let (paint_box, _) = hub_box(runtime, sue_paint::ID).ok_or("the Hub has no Sue Paint")?;
@@ -1033,7 +867,7 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
         )?;
     }
     ensure(
-        runtime.shell.sue_menu_labels(&["Studios"]) == ["Sue Paint", "Sue Writer", "Sue VE"],
+        runtime.shell.sue_menu_labels(&["Studios"]) == ["Sue Paint"],
         "the Sue menu's Studios are not the studios",
     )?;
     ensure(
@@ -1060,7 +894,7 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
 
     // The palette finds a studio; Settings floats over it and Esc closes it.
     runtime.shell.open_palette();
-    runtime.shell.palette_query("open sue writer");
+    runtime.shell.palette_query("open sue paint");
     run_frames(runtime, &ctx, &mut clock, Vec::new());
     ensure(runtime.shell.palette_open(), "the palette did not open")?;
     run_frames(
@@ -1070,8 +904,8 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
         vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
     );
     ensure(
-        runtime.shell.page() == Some(&writer),
-        "the palette's Open Sue Writer did not run",
+        runtime.shell.page() == Some(&paint),
+        "the palette's Open Sue Paint did not run",
     )?;
     run_frames(
         runtime,
@@ -1153,239 +987,6 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
         Some(rendered) => detail = format!("{detail}; {rendered}"),
         None => detail = format!("{detail}; GPU render skipped (no adapter)"),
     }
-    Ok(detail)
-}
-
-/// Sue Writer: a novel made and written, saved in the project and opened
-/// again, compiled to every publishing format, and its Word file read back.
-fn check_writer_studio(subject: &mut Subject) -> Result<String, String> {
-    use sue_model::manuscript::{self, role};
-
-    let runtime = &mut subject.runtime;
-    let studio = sue_wm::AppletId::new(sue_writer::ID).map_err(text)?;
-    let now = Instant::now();
-    let mut textures = sue_platform::NoTextures;
-    runtime.request(ShellRequest::Open(studio.clone()), &mut textures, now);
-    ensure(
-        runtime.shell.page() == Some(&studio),
-        "Sue Writer did not open",
-    )?;
-    let depth = runtime.engine.history.depth();
-    let novel = runtime
-        .with_context(&mut textures, now, sue_writer::sample_project)
-        .ok_or("the sample novel was not made")?;
-    let steps = runtime.engine.history.depth() - depth;
-    let arena = &runtime.engine.world.arena;
-    let draft = manuscript::folder(arena, novel, role::DRAFT).ok_or("the novel has no draft")?;
-    let words = manuscript::total_words(arena, draft);
-    ensure(words > 100, "the scenes were not written")?;
-
-    // Every step undoes, and comes back.
-    for _ in 0..steps {
-        runtime
-            .engine
-            .history
-            .undo(&mut runtime.engine.world)
-            .map_err(text)?;
-    }
-    ensure(
-        runtime.engine.world.arena.get_by_id(novel).is_err(),
-        "undo left the novel behind",
-    )?;
-    for _ in 0..steps {
-        runtime
-            .engine
-            .history
-            .redo(&mut runtime.engine.world)
-            .map_err(text)?;
-    }
-    ensure(
-        manuscript::total_words(&runtime.engine.world.arena, draft) == words,
-        "redo did not bring every word back",
-    )?;
-
-    // The novel lives in the project.
-    let dir = runtime.engine.paths.cache_dir.join("self-check-writer");
-    std::fs::create_dir_all(&dir).map_err(text)?;
-    let path = dir.join("writer.sue");
-    runtime.save_project_to(&path)?;
-    let bytes = std::fs::read(&path).map_err(text)?;
-    runtime.open_project(&path, &bytes)?;
-    let arena = &runtime.engine.world.arena;
-    ensure(
-        manuscript::total_words(arena, draft) == words,
-        "the project changed the novel",
-    )?;
-
-    // Every format compiles; the Word file reads back to the same words.
-    let fonts = sue_type::Fonts::installed(12.0);
-    let look = |sheet: sue_type::StyleSheet| sue_writer::Look {
-        sheet,
-        page: sue_type::PageSetup::default(),
-        title: "The Lighthouse Keeper".to_owned(),
-        author: "A. Writer".to_owned(),
-    };
-    let mut sizes = Vec::new();
-    for (format, _, _) in sue_writer::FORMATS {
-        let options = sue_writer::Options {
-            format: (*format).to_owned(),
-            from: draft,
-            titles: sue_writer::Titles::Folders,
-            separator: sue_writer::Separator::SceneBreak,
-            title_page: true,
-            chapter_pages: true,
-            text: sue_writer::system_text(),
-        };
-        let bytes = sue_writer::compile(
-            arena,
-            &options,
-            &look(sue_type::StyleSheet::manuscript(&fonts)),
-        )?;
-        if *format == "docx" {
-            let (text, _) = sue_io::publish::from_docx(&bytes)?;
-            ensure(
-                text.contains("Mara had kept the light"),
-                "the Word file lost the text",
-            )?;
-        }
-        if *format == "pdf" {
-            ensure(bytes.starts_with(b"%PDF-"), "the PDF is not a PDF")?;
-        }
-        sizes.push((*format, bytes.len()));
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-    runtime.request(ShellRequest::Hub, &mut textures, now);
-    ensure(
-        runtime.shell.hub_open(),
-        "Sue Writer did not go back to the Hub",
-    )?;
-    let pdf = sizes
-        .iter()
-        .find(|(format, _)| *format == "pdf")
-        .map_or(0, |(_, size)| *size);
-    Ok(format!(
-        "novel of {words} words written in {steps} undo steps, undone, redone, saved in the project, compiled to {} formats (PDF {} KiB with its fonts), Word read back",
-        sizes.len(),
-        pdf.div_ceil(1024)
-    ))
-}
-
-/// Sue VE: a sample edit made (a movie written by Sue's own MP4 export,
-/// imported, cut, dissolved, a title over it), every step undone and
-/// redone, saved in the project and opened again, an exact frame decoded,
-/// and a second of the edit exported to MP4 and read back.
-fn check_ve_studio(subject: &mut Subject) -> Result<String, String> {
-    let runtime = &mut subject.runtime;
-    let studio = sue_wm::AppletId::new(sue_ve::ID).map_err(text)?;
-    let now = Instant::now();
-    let mut textures = sue_platform::NoTextures;
-    runtime.request(ShellRequest::Open(studio.clone()), &mut textures, now);
-    ensure(runtime.shell.page() == Some(&studio), "Sue VE did not open")?;
-    let dir = runtime.engine.paths.cache_dir.join("self-check-ve");
-    std::fs::create_dir_all(&dir).map_err(text)?;
-    let depth = runtime.engine.history.depth();
-    let (project, sequence) = runtime
-        .with_context(&mut textures, now, |cx| {
-            sue_ve::sample::sample_project(cx, &dir)
-        })
-        .ok_or("the sample edit was not made")?;
-    let steps = runtime.engine.history.depth() - depth;
-    let read =
-        |runtime: &Runtime| sue_ve::model::sequence(&runtime.engine.world.arena, sequence).cloned();
-    let made = read(runtime).ok_or("the sample has no sequence")?;
-    let movies = sue_platform::movie::mp4_available();
-    let clips: usize = made.tracks.iter().map(|track| track.clips().len()).sum();
-    ensure(
-        clips >= if movies { 5 } else { 1 },
-        "the sample edit has too few clips",
-    )?;
-    // Every step undoes, and comes back.
-    for _ in 0..steps {
-        runtime
-            .engine
-            .history
-            .undo(&mut runtime.engine.world)
-            .map_err(text)?;
-    }
-    ensure(
-        runtime.engine.world.arena.get_by_id(project).is_err(),
-        "undo left the project behind",
-    )?;
-    for _ in 0..steps {
-        runtime
-            .engine
-            .history
-            .redo(&mut runtime.engine.world)
-            .map_err(text)?;
-    }
-    ensure(
-        read(runtime).as_ref() == Some(&made),
-        "redo did not bring the edit back",
-    )?;
-    // The edit lives in the project.
-    let path = dir.join("video.sue");
-    runtime.save_project_to(&path)?;
-    let bytes = std::fs::read(&path).map_err(text)?;
-    runtime.open_project(&path, &bytes)?;
-    ensure(
-        read(runtime).as_ref() == Some(&made),
-        "the project changed the edit",
-    )?;
-    let mut detail = format!(
-        "sample edit of {clips} clips in {steps} undo steps, undone, redone, saved in the project"
-    );
-    if movies {
-        // An exact frame, decoded by the system's decoder.
-        let movie = dir.join("sue-ve-sample.mp4");
-        let mut decoder =
-            sue_platform::video::VideoDecoder::open(&movie, None, false).map_err(text)?;
-        let target = 37_i64;
-        let time = target * 10_000_000 / 25;
-        let mut rgba = Vec::new();
-        decoder.seek(time).map_err(text)?;
-        let frame = decoder
-            .frame_at(time, &mut rgba)
-            .map_err(text)?
-            .ok_or("no frame decoded")?;
-        let expected = sue_ve::sample::frame(1280, 720, target as u32);
-        let at = (100 * 1280 + 100) * 4;
-        ensure(
-            (frame.time - time).abs() < 200_000 && rgba[at].abs_diff(expected[at]) <= 8,
-            "the decoder did not land on the exact frame",
-        )?;
-        // A second of the edit, exported and read back.
-        let mut settings = sue_ve::export::Settings::whole(&made);
-        settings.size = (320, 180);
-        settings.range = (sue_core::Time::ZERO, sue_core::Time::SECOND);
-        let out = dir.join("second.mp4");
-        let report = sue_ve::export::run(
-            runtime.engine.world.arena.clone(),
-            sequence,
-            settings,
-            &out,
-            false,
-            None,
-        )?;
-        let facts = sue_platform::video::probe(&out).map_err(text)?;
-        ensure(
-            report.frames == 25
-                && (facts.width, facts.height) == (320, 180)
-                && facts.audio.is_some(),
-            "the exported movie is not what was asked for",
-        )?;
-        detail = format!(
-            "{detail}; frame 37 decoded exactly; one second exported to MP4 ({} KiB) and read back",
-            report.bytes.div_ceil(1024)
-        );
-    } else {
-        detail = format!("{detail}; no MP4 route on this system, so no movie was decoded");
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-    runtime.request(ShellRequest::Hub, &mut textures, now);
-    ensure(
-        runtime.shell.hub_open(),
-        "Sue VE did not go back to the Hub",
-    )?;
     Ok(detail)
 }
 

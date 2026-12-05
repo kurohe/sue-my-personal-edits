@@ -1,0 +1,183 @@
+[Illustration]
+column left 170 0.26:color_set
+column left 239.32031 0.37498933:navigator 0.25376046:brush_grid 0.3712502:color+color_slider
+column left 56 1:brush_size
+column right 206.65625 0.29:layer 0.29:sub_tool+tool_property@1
+column right 38 1:tool
+top 34 0.4170915:command_bar
+bottom 183.85547 1.0023005:timeline
+icon material
+icon layer_property
+icon animation_cels
+icon history
+icon sub_view
+icon auto_action
+icon item_bank
+icon info
+icon quick_access
+close color_history
+close intermediate_color
+close approximate_color
+panels 1111110110
+menus 1
+style classic
+bar
+bar reorder ctrl-drag
+bar command file.new
+bar command file.open
+bar group
+bar command file.save
+bar command file.save_as
+bar command file.export.png
+bar command file.export.jpg
+bar command file.export.jxl
+bar end
+bar separator
+bar command edit.undo
+bar command edit.redo
+bar separator
+bar command edit.clear
+bar command edit.clear_outside
+bar command edit.fill
+bar command select.none
+bar command edit.transform.scale
+bar separator
+bar command view.flip_h
+bar command view.rotate_left
+bar command view.rotate_right
+bar command view.fit
+bar separator
+bar command view.snap_ruler
+bar command view.snap_grid
+bar command help.shortcuts
+bar command help.about
+bar command app.palette
+bar separator
+bar command file.timelapse.record
+quick
+quick reorder ctrl-drag
+quick shown 0
+quick [Set 1]
+quick command edit.undo
+quick command edit.redo
+quick separator
+quick command edit.clear
+quick command edit.cut
+quick command edit.copy
+quick command edit.paste
+quick separator
+quick command edit.transform.scale
+quick command edit.transform.free
+quick command edit.transform.mesh
+quick separator
+quick command view.flip_h
+quick command view.flip_v
+quick command view.reset_display
+quick separator
+quick command select.quick_mask
+quick separator
+quick command brush.bigger
+quick command brush.smaller
+quick separator
+quick command window.quick_access.settings
+quick [Set 2]
+quick command layer.new
+quick command layer.new.vector
+quick command layer.new.folder
+quick command layer.duplicate
+quick separator
+quick command layer.merge_down
+quick command layer.delete
+keys
+unit px
+[Animation]
+column left 170 0.26:color_set
+column left 239.32031 0.37498933:navigator 0.25376046:brush_grid 0.3712502:color+color_slider
+column left 56 1:brush_size
+column right 206.65625 0.29:layer+animation_cels 0.29:sub_tool+tool_property@1
+column right 38 1:tool
+top 34 0.4170915:command_bar
+bottom 250 1.0023005:timeline
+icon material
+icon layer_property
+icon history
+icon sub_view
+icon auto_action
+icon item_bank
+icon info
+icon quick_access
+close color_history
+close intermediate_color
+close approximate_color
+panels 1111110111
+menus 1
+style classic
+bar
+bar reorder ctrl-drag
+bar command file.new
+bar command file.open
+bar group
+bar command file.save
+bar command file.save_as
+bar command file.export.png
+bar command file.export.jpg
+bar command file.export.jxl
+bar end
+bar separator
+bar command edit.undo
+bar command edit.redo
+bar separator
+bar command edit.clear
+bar command edit.clear_outside
+bar command edit.fill
+bar command select.none
+bar command edit.transform.scale
+bar separator
+bar command view.flip_h
+bar command view.rotate_left
+bar command view.rotate_right
+bar command view.fit
+bar separator
+bar command view.snap_ruler
+bar command view.snap_grid
+bar command help.shortcuts
+bar command help.about
+bar command app.palette
+bar separator
+bar command file.timelapse.record
+quick
+quick reorder ctrl-drag
+quick shown 0
+quick [Set 1]
+quick command edit.undo
+quick command edit.redo
+quick separator
+quick command edit.clear
+quick command edit.cut
+quick command edit.copy
+quick command edit.paste
+quick separator
+quick command edit.transform.scale
+quick command edit.transform.free
+quick command edit.transform.mesh
+quick separator
+quick command view.flip_h
+quick command view.flip_v
+quick command view.reset_display
+quick separator
+quick command select.quick_mask
+quick separator
+quick command brush.bigger
+quick command brush.smaller
+quick separator
+quick command window.quick_access.settings
+quick [Set 2]
+quick command layer.new
+quick command layer.new.vector
+quick command layer.new.folder
+quick command layer.duplicate
+quick separator
+quick command layer.merge_down
+quick command layer.delete
+keys
+unit px

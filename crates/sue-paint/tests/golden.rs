@@ -1276,8 +1276,6 @@ fn every_setting() -> std::collections::BTreeSet<String> {
         sue_rice::RiceSchema::parse(sue_rice::DEFAULT_RICE).expect("the shipped settings read");
     sue_wm::register_rice(&mut rice).expect("the shell's settings register");
     rice.register_all(&SuePaint::default().rice_declarations())
-        .expect("Sue Paint's settings register");
-    rice.register_all(&sue_writer::SueWriter::default().rice_declarations())
         .expect("Sue Writer's settings register");
     rice.entries()
         .iter()
@@ -1802,8 +1800,6 @@ fn settings_of_format_6_keep_what_was_changed() {
     let mut rice = sue_rice::RiceSchema::parse(&current).expect("the settings read");
     sue_wm::register_rice(&mut rice).expect("the shell's settings register");
     rice.register_all(&SuePaint::default().rice_declarations())
-        .expect("Sue Paint's settings register");
-    rice.register_all(&sue_writer::SueWriter::default().rice_declarations())
         .expect("Sue Writer's settings register");
     let mut changed = 0;
     for line in golden_text("settings.txt").lines() {
@@ -1843,6 +1839,13 @@ fn settings_of_format_6_keep_what_was_changed() {
 /// what stands in its place. A name leaves a ledger only by being listed
 /// here: the ledger files themselves are never edited.
 const RETIRED: &[(&str, &str)] = &[
+    // The old layer mask menu left; masks in files still load and show.
+    ("layer.mask.apply", "Layer Mask menu removed: none"),
+    ("layer.mask.delete", "Layer Mask menu removed: none"),
+    ("layer.mask.edit", "Layer Mask menu removed: none"),
+    ("layer.mask.inside", "Layer Mask menu removed: none"),
+    ("layer.mask.outside", "Layer Mask menu removed: none"),
+    ("layer.mask.toggle", "Layer Mask menu removed: none"),
     // P2-4: the Image Viewer and the Converter left Sue. Pictures open in
     // Sue Paint, whose own language and keys cover what the two had.
     ("image_viewer.language", "P2-4: sue_paint.language"),
@@ -1954,18 +1957,6 @@ fn no_command_name_of_sue_paint_is_lost() {
         "the names 0.0.75 had"
     );
     assert_all_known(&names, &known, "Sue Paint");
-}
-
-#[test]
-fn no_command_name_of_sue_writer_is_lost() {
-    let known = source_literals("sue-writer");
-    let names = ledger("ledger/writer-commands.txt");
-    assert_eq!(
-        golden_text("ledger/writer-commands.txt").lines().count(),
-        122,
-        "the names 0.0.75 had"
-    );
-    assert_all_known(&names, &known, "Sue Writer");
 }
 
 #[test]
@@ -3084,7 +3075,7 @@ fn generate_the_work_folder() {
     let dir = out_dir().join("work");
     let _ = std::fs::remove_dir_all(&dir);
     let paint = AppletId::new(crate::ID).expect("Sue Paint's id");
-    let writer = AppletId::new(sue_writer::ID).expect("Sue Writer's id");
+    let writer = paint.clone(); // Sue Writer is not part of this tree
     // Paths as a Windows build writes them; none of them needs to exist.
     let novel = PathBuf::from(r"C:\Users\artist\Documents\The Lighthouse Keeper.sue");
     let cat = PathBuf::from(r"C:\Users\artist\Pictures\cat.clip");
@@ -3186,10 +3177,6 @@ fn generate_the_settings() {
         ("sue_paint_keys.file_save_as", text("Ctrl+Shift+S")),
         ("sue_paint_keys.tool_pen", text("P or N")),
         ("sue_paint_keys.view_fit", text("Ctrl+0 or F")),
-        (
-            "sue_writer_keys.format_bold",
-            text("Ctrl+B or Ctrl+Shift+B"),
-        ),
     ] {
         rice.set(path, value)
             .unwrap_or_else(|error| panic!("{path}: {error}"));
@@ -3307,187 +3294,6 @@ fn generate_the_ledgers() {
     println!("{} shell keys, {} settings keys", keys.len(), all.len());
     write_out("ledger/shell-keys.txt", lines_of(&keys).as_bytes());
     write_out("ledger/rice-keys.txt", lines_of(&all).as_bytes());
-}
-
-/// (h) A Sue Writer project: the novel template with two written scenes
-/// (formatting, a footnote, a list, a table in the text, a comment with a
-/// reply), synopses, labels, status, a target and a running head.
-#[test]
-#[ignore = "generator: the golden files are committed and never rewritten"]
-fn generate_the_writer_project() {
-    use sue_core::txn::{Batch, InsertText, SetExtension};
-    use sue_model::manuscript::{self, role};
-    use sue_model::mark_kind as kind;
-    let _english = sue_lang::scope(sue_lang::ENGLISH);
-    let mut arena = Arena::new();
-    // The fonts a Windows machine has, named so the file does not depend
-    // on the machine that made it.
-    let fonts = sue_type::Fonts {
-        body: "Georgia".to_owned(),
-        heading: "Georgia".to_owned(),
-        mono: "Consolas".to_owned(),
-        size: 12.0,
-    };
-    let (batch, root) = sue_writer::create_built_in("novel", "The Lighthouse Keeper", &fonts)
-        .expect("the novel template");
-    apply(&mut arena, batch);
-    for (key, value) in [
-        (manuscript::AUTHOR, Value::from("A. Writer")),
-        (
-            "sue_writer.header",
-            Value::from("\t\tWriter / {title} / {page}"),
-        ),
-        (manuscript::TARGET, Value::from(80_000_i64)),
-        ("sue_writer.session_target", Value::from(750_i64)),
-    ] {
-        apply(&mut arena, SetProperty::new(root, key, value));
-    }
-    let draft = manuscript::folder(&arena, root, role::DRAFT).expect("the draft folder");
-    let scenes: Vec<EntityId> = manuscript::children(&arena, draft)
-        .iter()
-        .filter_map(|chapter| manuscript::children(&arena, *chapter).first().copied())
-        .collect();
-    assert!(scenes.len() >= 2, "the novel template has two chapters");
-
-    let log = sue_type::tables::table_of(
-        &[
-            vec!["Night".to_owned(), "Weather".to_owned()],
-            vec!["Monday".to_owned(), "Fog".to_owned()],
-        ],
-        1,
-    );
-    let log_id = log.id();
-    apply(&mut arena, SpawnEntity::new(log));
-    let comment = sue_model::comments::comment(
-        "A. Writer",
-        "2026-10-29",
-        "Plant the bell earlier, in chapter one?",
-    );
-    let comment_id = comment.id();
-    let reply = sue_model::comments::comment("Editor", "2026-10-30", "Yes, in the storm.");
-    let reply_id = reply.id();
-    apply(
-        &mut arena,
-        Batch::new("Comment").then(SpawnEntity::new(comment)).then(
-            SpawnEntity::new(reply).with_relation(
-                Relation::new(comment_id, sue_model::comments::REPLY, reply_id)
-                    .ordered(sue_core::OrderKey::sequence(None, 1)[0].clone()),
-            ),
-        ),
-    );
-
-    let object = sue_model::OBJECT.to_string();
-    let first = [
-        "The storm came in off the water a little after six.",
-        "Mara had kept the light for eleven years. Tonight it made a new one.",
-        "A lamp with oil for three nights",
-        "Her father's logbook",
-        object.as_str(),
-        "Somewhere below, a bell rang once.",
-    ];
-    let second = ["By morning the sea had laid a man on the north beach, breathing."];
-    for (scene, paragraphs, synopsis, status) in [
-        (
-            scenes[0],
-            &first[..],
-            "The storm, and a new sound.",
-            "Revised Draft",
-        ),
-        (
-            scenes[1],
-            &second[..],
-            "A stranger washes up.",
-            "First Draft",
-        ),
-    ] {
-        let mut text = String::new();
-        for paragraph in paragraphs {
-            text.push_str(paragraph);
-            text.push('\n');
-        }
-        let mut marks = sue_model::TextMarks::new();
-        let mut mark = |words: &str, kind: &str, value: Value| {
-            if let Some(at) = text.find(words) {
-                marks.set(at..at + words.len(), kind, Some(value));
-            }
-        };
-        mark("new one", kind::ITALIC, Value::Bool(true));
-        mark("breathing", kind::BOLD, Value::Bool(true));
-        mark(
-            "eleven years",
-            kind::FOOTNOTE,
-            Value::Text("Since the winter her father died.".to_owned()),
-        );
-        mark(&object, kind::EMBED, Value::Entity(log_id));
-        mark("a bell rang once", kind::COMMENT, Value::Entity(comment_id));
-        for item in ["A lamp", "Her father's"] {
-            if let Some(at) = text.find(item) {
-                marks.set_paragraphs(
-                    &text,
-                    at..at,
-                    kind::LIST,
-                    Some(Value::Text("bullet".to_owned())),
-                );
-            }
-        }
-        // As the editor records it: the text put in, then its marks.
-        let handle = arena.handle_of(scene).expect("the scene is in the arena");
-        let old = arena
-            .get(handle)
-            .ok()
-            .and_then(|entity| entity.string_buffer())
-            .map_or(0, |buffer| buffer.as_str().len());
-        let mut write = Batch::new("Write");
-        if old > 0 {
-            write = write.then(sue_core::txn::DeleteText::new(handle, 0..old));
-        }
-        apply(
-            &mut arena,
-            write
-                .then(InsertText::new(handle, 0, text))
-                .then(SetExtension::set(scene, marks)),
-        );
-        for (key, value) in [
-            (manuscript::SYNOPSIS, synopsis),
-            (manuscript::LABEL, "Scene"),
-            (manuscript::STATUS, status),
-        ] {
-            apply(&mut arena, SetProperty::new(scene, key, value));
-        }
-    }
-    // A new scene left out of what is published, with notes and keywords,
-    // as Project, New Document and the Inspector make it.
-    let chapter = manuscript::parent(&arena, scenes[1]).expect("the scene's chapter");
-    let last = arena
-        .relations()
-        .get(chapter, sue_core::CHILD, scenes[1])
-        .expect("the scene is its chapter's child")
-        .order;
-    let extra = Entity::new(
-        "Scene 2",
-        sue_core::StringBuffer::from("An idea to keep.\n"),
-    )
-    .with_class(sue_model::class::DOCUMENT)
-    .with_ext(sue_model::TextMarks::new());
-    let extra_id = extra.id();
-    apply(
-        &mut arena,
-        SpawnEntity::new(extra).with_relation(
-            Relation::new(chapter, sue_core::CHILD, extra_id)
-                .ordered(sue_core::OrderKey::between(Some(&last), None)),
-        ),
-    );
-    for (key, value) in [
-        (manuscript::INCLUDE, Value::from(false)),
-        (
-            manuscript::NOTES,
-            Value::from("Cut unless the middle drags."),
-        ),
-        (manuscript::KEYWORDS, Value::from("storm, bell")),
-    ] {
-        apply(&mut arena, SetProperty::new(extra_id, key, value));
-    }
-    write_sue("writer.sue", &arena);
 }
 
 /// (b) The `.clip` Sue Paint 0.0.75 saves for a procedural picture, with

@@ -1,7 +1,7 @@
 //! The Gradient tool on the canvas.
 //!
 //! A drag lays the sub tool's gradient from where it starts to where it
-//! ends, on release: on the editing layer (or the mask being edited),
+//! ends, on release: on the editing layer,
 //! or, with Where to create set to a new gradient layer, as a layer that
 //! stays editable. Shift, or the sub tool's Step of angle, keeps the line
 //! to steps. On a gradient layer a drag lays its line again, and a press
@@ -33,10 +33,8 @@ impl SuePaint {
     ) {
         let Press { p, op, .. } = *press;
         let arena = &cx.world.arena;
-        // While its mask is edited, a gradient layer's mask takes the
-        // gradient as any mask does; else a drag lays the layer's line.
+        // A drag on a gradient layer lays the layer's line.
         if sub.mode != CONTOUR_FILL
-            && self.mask_layer(arena).is_none()
             && let Some((layer, gradient)) = self.gradient_layer(arena)
         {
             if let Some(info) = self.layer_info(arena)
@@ -133,22 +131,13 @@ impl SuePaint {
     }
 
     /// The sub tool's gradient as it is laid now: the main, sub and
-    /// drawing colors filled in; on a mask every stop is white, so only
-    /// its opacity counts.
-    fn gradient_look_now(&self, sub: &SubTool, mask: bool) -> Look {
-        let mut look = sub.gradient_look(self.main, self.sub, self.drawing_color());
-        if mask {
-            for index in 0..look.map.stops().len() {
-                if let Some(stop) = look.map.stop_mut(index) {
-                    stop.rgb = [u8::MAX; 3];
-                }
-            }
-        }
-        look
+    /// drawing colors filled in.
+    fn gradient_look_now(&self, sub: &SubTool) -> Look {
+        sub.gradient_look(self.main, self.sub, self.drawing_color())
     }
 
     /// The gradient tool let go after a drag from `from` to `to`: laid on
-    /// the editing layer (or the mask being edited), or made a gradient
+    /// the editing layer, or made a gradient
     /// layer; with the transparent color, a gradient of the drawing color
     /// clears as much as it would have laid.
     pub(in crate::canvas) fn gradient(
@@ -175,7 +164,7 @@ impl SuePaint {
         let Ok(target) = self.area_target(&cx.world.arena) else {
             return;
         };
-        let look = self.gradient_look_now(sub, target.mask);
+        let look = self.gradient_look_now(sub);
         let takes_drawing = sub
             .gradient
             .stops()
@@ -185,11 +174,7 @@ impl SuePaint {
         let how = Lay {
             selection: selection.as_ref(),
             opacity: sub.tip.opacity,
-            blend: if target.mask {
-                sue_model::BlendMode::Normal
-            } else {
-                sub.blend
-            },
+            blend: sub.blend,
             alpha_lock: target.alpha_lock,
             clear: target.color.is_none() && takes_drawing,
         };
@@ -219,7 +204,7 @@ impl SuePaint {
         let Some(picture) = self.picture() else {
             return;
         };
-        let mut look = self.gradient_look_now(sub, false);
+        let mut look = self.gradient_look_now(sub);
         // The layer keeps the colors it is made with.
         look.map = look.map.owned();
         let gradient = doc::Gradient { line, look };
@@ -286,7 +271,7 @@ impl SuePaint {
             return;
         };
         let places = crate::gradient::contour_places(&mask, size, sub.contour_width);
-        let look = self.gradient_look_now(sub, target.mask);
+        let look = self.gradient_look_now(sub);
         let takes_drawing = sub
             .gradient
             .stops()
@@ -295,11 +280,7 @@ impl SuePaint {
         let how = Lay {
             selection: None,
             opacity: sub.tip.opacity,
-            blend: if target.mask {
-                sue_model::BlendMode::Normal
-            } else {
-                sub.blend
-            },
+            blend: sub.blend,
             alpha_lock: target.alpha_lock,
             clear: target.color.is_none() && takes_drawing,
         };

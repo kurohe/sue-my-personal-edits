@@ -801,7 +801,7 @@ impl SuePaint {
         if !self.timeline_on {
             return None;
         }
-        let info = self.mask_drawable(arena).ok()?;
+        let info = self.drawable(arena).ok()?;
         let doc = self.doc()?;
         // The cameras as the canvas shows them (Playback Settings).
         crate::anim::frame_view(arena, doc.picture, doc.frame, None, None)?.warp(arena, info.id)
@@ -864,7 +864,7 @@ impl SuePaint {
         let Some(doc) = self.docs.get(self.active) else {
             return false;
         };
-        let info = match self.mask_drawable(&cx.world.arena) {
+        let info = match self.drawable(&cx.world.arena) {
             Ok(info) => info,
             Err(error) => {
                 cx.fail(error);
@@ -872,27 +872,19 @@ impl SuePaint {
             }
         };
         let arena = &cx.world.arena;
-        // Editing the mask: the pen shows the layer, the eraser hides it,
-        // in the mask's own pixels where the mask sits (a vector layer's
-        // mask too: it is gray pixels like any other).
-        let mask = doc
-            .mask_edit
-            .then(|| doc::mask_of(arena, info.id))
-            .flatten()
-            .zip(doc::mask_offset(arena, info.id));
-        let vector = mask.is_none() && crate::vector::is_vector(arena, info.id);
+        let vector = crate::vector::is_vector(arena, info.id);
         // Drawing in the transparent color erases; a blender has no
         // color of its own to make transparent.
         let transparent = self.transparent && sub.tool != Tool::Blend;
-        let Some(line_brush) = brush_of(sub, transparent, mask.is_some()) else {
+        let Some(line_brush) = brush_of(sub, transparent, false) else {
             return false;
         };
-        let (target, offset) = mask.unwrap_or((info.id, info.style.offset));
+        let (target, offset) = (info.id, info.style.offset);
         let fits = doc::raster(arena, target).is_some_and(|raster| {
             raster.bytes().is_some()
                 && match raster.format() {
                     sue_core::PixelFormat::Rgba8 => true,
-                    sue_core::PixelFormat::Gray8 => mask.is_some(),
+                    sue_core::PixelFormat::Gray8 => false,
                     sue_core::PixelFormat::RgbaF32 => false,
                 }
         });
@@ -901,11 +893,7 @@ impl SuePaint {
             return false;
         }
         let zoom = doc.view.zoom;
-        let main = if mask.is_some() {
-            [1.0; 3]
-        } else {
-            crate::color::unit(self.drawing_color())
-        };
+        let main = crate::color::unit(self.drawing_color());
         let other = crate::color::unit(if self.sub_active { self.main } else { self.sub });
         let eraser = line_brush.preset.erase;
         let local = self.layer_point(pos, viewport, size, offset);
@@ -970,7 +958,7 @@ impl SuePaint {
         line_brush.preset.input.flick &= !shift_line && snap.is_none();
         // The Multiple layers eraser: a plain eraser laid straight into
         // every layer it can erase (`all_layers`), the stroke itself plain.
-        let others = if mask.is_none() && !vector && eraser {
+        let others = if !vector && eraser {
             if sue_brush::paint::Behaviours::from_preset(&line_brush.preset).all_layers {
                 line_brush
                     .preset
@@ -991,7 +979,7 @@ impl SuePaint {
         let overflow = sub
             .brush_rows
             .overflow
-            .filter(|_| mask.is_none() && !vector)
+            .filter(|_| !vector)
             .and_then(|o| anti_overflow(arena, doc.picture, info.id, offset, local, o));
         let fenced = overflow.is_some();
         if let Some(region) = overflow {
@@ -999,7 +987,7 @@ impl SuePaint {
         }
         // The layer's transparent pixels locked: paint only where it has
         // some (an eraser still erases). A vector line keeps its own.
-        let lock = mask.is_none() && info.alpha_locked && !eraser && !vector;
+        let lock = info.alpha_locked && !eraser && !vector;
         // Vector lines are kept whole, not cut by the selection.
         let clip = doc
             .selection
@@ -1031,11 +1019,7 @@ impl SuePaint {
             (None, Some((canvas, brush)))
         } else {
             let mut targets = vec![Target::new(target, [0, 0], lock)];
-            let direct = mask.is_some()
-                || clip.is_some()
-                || lock
-                || transforms.len() > 1
-                || !others.is_empty();
+            let direct = clip.is_some() || lock || transforms.len() > 1 || !others.is_empty();
             targets.extend(
                 others
                     .iter()

@@ -265,6 +265,7 @@ layer.toggle.clip
 layer.toggle.draft
 layer.toggle.lock
 layer.toggle.lock_alpha
+layer.toggle.mask
 layer.toggle.reference
 layer.toggle.visible
 layer.transfer_down

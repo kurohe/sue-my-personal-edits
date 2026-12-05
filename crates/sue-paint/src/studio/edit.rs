@@ -375,23 +375,6 @@ impl SuePaint {
         if outside {
             selection.invert();
         }
-        // While the mask is edited, Delete hides on the mask and leaves
-        // the layer's pixels alone (CT-2).
-        if let Ok(target) = self.area_target(&cx.world.arena)
-            && target.mask
-        {
-            let offset = target.offset;
-            match crate::doc::rewrite(&cx.world.arena, target.id, label, |pixels, width, _| {
-                clear_selected(pixels, width, offset, &selection);
-            }) {
-                Ok(Some(edit)) => {
-                    Self::apply(cx, edit);
-                }
-                Ok(None) => cx.notify(tr!("nothing-changed", label = label)),
-                Err(error) => cx.fail(error),
-            }
-            return;
-        }
         let offset = self
             .layer_info(&cx.world.arena)
             .map_or([0, 0], |info| info.style.offset);

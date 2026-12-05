@@ -1534,7 +1534,6 @@ mod tests {
         ("rice", "sue_paint-space_tool"),
         ("rice", "sue_paint-ctrl_shift"),
         ("rice", "sue_paint-language"),
-        ("rice", "sue_writer-language"),
         ("rice", "sue_paint_colors-void"),
         ("rice", "sue_paint_colors-panel"),
         ("rice", "sue_paint_colors-pill"),
@@ -1685,8 +1684,6 @@ mod tests {
                 "audio",
                 "files",
                 sue_paint::ID,
-                sue_writer::ID,
-                sue_ve::ID,
                 "keymaps",
                 "packages",
                 ADVANCED_PAGE,
@@ -1856,15 +1853,6 @@ mod tests {
             command: "command_palette".to_owned(),
         };
         assert_eq!(keys::others(&on_paint, "window.hide_all", &tab), [palette]);
-        // Two studios never meet: only one is in front.
-        let writer = engine.catalog.keymap(sue_writer::ID).expect("Sue Writer's");
-        assert!(
-            keys::resolve(&rice, writer, &maps)
-                .conflicts
-                .iter()
-                .flat_map(|conflict| &conflict.commands)
-                .all(|name| !name.starts_with(sue_paint::ID))
-        );
         // Taken from Sue Paint on Sue's row: Tab is the palette's alone.
         let Some(Edit::Set(path, value)) = keys::take_from(&rice, sue, &maps, &hide, &tab) else {
             panic!("an edit");

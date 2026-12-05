@@ -164,47 +164,10 @@ pub(crate) struct Workspace {
     pub lines: Vec<String>,
 }
 
-/// A workspace Sue Paint ships, offered in Window, Workspace before the
-/// registered ones: its id (saved in the command
-/// `window.workspace.preset.<id>`), the language key of its name, and
-/// what it changes on the style's own arrangement.
-pub(crate) struct Preset {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub arrange: fn(&mut crate::dock::Dock, &mut Panels),
-}
-
-/// The workspaces Sue Paint ships: Illustration (the style's own
-/// arrangement) and Animation (the Timeline open under the canvas and
-/// Animation Cels beside the layers).
-pub(crate) const PRESETS: [Preset; 2] = [
-    Preset {
-        id: "illustration",
-        label: "workspace-illustration",
-        arrange: |_, _| {},
-    },
-    Preset {
-        id: "animation",
-        label: "workspace-animation",
-        arrange: |dock, panels| {
-            use crate::dock::Palette;
-            panels.timeline = true;
-            dock.row_folded[sue_wm::dock::Row::Bottom.index()] = false;
-            dock.row_hidden[sue_wm::dock::Row::Bottom.index()] = false;
-            dock.bottom_height = dock.bottom_height.max(crate::dock::TIMELINE_HEIGHT);
-            if dock.find(Palette::Layer).is_some() {
-                dock.put(
-                    Palette::Cels,
-                    sue_wm::dock::Target::Join {
-                        anchor: Palette::Layer,
-                        before: false,
-                    },
-                );
-                dock.choose(Palette::Layer);
-            }
-        },
-    },
-];
+/// The workspaces a new `workspaces.txt` starts with (Illustration and
+/// Animation): the file `workspaces.txt` beside this crate's `Cargo.toml`,
+/// in the format the app itself writes.
+const FIRST_WORKSPACES: &str = include_str!("../workspaces.txt");
 
 // ----- The lines a layout or workspace is kept as -------------------------
 //
@@ -423,11 +386,17 @@ impl SuePaint {
     fn load_style_files(&mut self, folder: Option<&Path>, remember: bool) {
         let style = self.layout_style;
         let file = |name: &str| crate::layout_style::file_for(style, name);
-        let (spaces, old) = read(folder, &file(WORKSPACES_FILE))
-            .map(|text| workspaces_from(&text))
+        let text = read(folder, &file(WORKSPACES_FILE));
+        // No `workspaces.txt` yet: it starts with Illustration, and is
+        // written so that it can be edited like any other.
+        let first_run = text.is_none() && folder.is_some() && style == crate::layout_style::CLASSIC;
+        let (spaces, old) = text
+            .as_deref()
+            .or(first_run.then_some(FIRST_WORKSPACES))
+            .map(workspaces_from)
             .unwrap_or_default();
         self.workspaces = spaces;
-        if old {
+        if old || first_run {
             let _ = write(
                 folder,
                 &file(WORKSPACES_FILE),
@@ -745,21 +714,6 @@ impl SuePaint {
             && unit != self.extras.info.unit
         {
             self.set_info(cx, |info| info.unit = unit);
-        }
-    }
-
-    /// Lays the palettes out as the preset workspace `id` says.
-    pub(crate) fn use_preset(&mut self, id: &str) {
-        if let Some(preset) = PRESETS.iter().find(|preset| preset.id == id) {
-            self.hidden_all = None;
-            let mut dock = self.style_layout();
-            let mut panels = Panels::default();
-            (preset.arrange)(&mut dock, &mut panels);
-            self.dock = dock;
-            self.panels = panels;
-            self.menus_hidden = false;
-            self.current_workspace = None;
-            self.refresh_workspace_menu();
         }
     }
 

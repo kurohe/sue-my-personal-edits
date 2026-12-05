@@ -1,15 +1,19 @@
 //! The Layer palette and the thumbnail of a layer.
 //!
 //! Its parts, top to bottom: the blend mode and opacity of the current
-//! layer; two rows of buttons, each a command of the Layer menu (its icon,
+//! layer; rows of buttons, each a command of the Layer menu (its icon,
 //! its name and key in the tooltip, grayed with the reason when it cannot
 //! run); the search bar while searching; and the list of layers, in one
-//! pane or two. Each row holds, from the left: the palette color, the eye,
+//! pane or two. Each row holds, from the left: the eye, over a strip that
+//! shows the palette color and opens the color popup when clicked,
 //! the pen on the layer being edited or a box that picks it with others,
-//! the thumbnail, the mask and its link, the mode and opacity over the
-//! name, the effect badges and the lock.
+//! the thumbnail, the mode and opacity over the
+//! name, the mode icon beside the name (normal, draft or reference; a click
+//! on it opens the choice), the effect badges and, at the right end, the
+//! lock button.
 
 use egui::{Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2};
+use sue_core::txn::SetProperty;
 use sue_core::{EntityId, Value};
 use sue_model::BlendMode;
 use sue_model::picture::{self, LayerKind};
@@ -25,9 +29,9 @@ use crate::icons::Icon;
 use crate::panels::child;
 use crate::studio::{KEYS_SECTION, SuePaint, texture_key};
 
-/// How strongly a palette color tints its cells of a row: a label that
-/// must not drown the row's text.
-const TINT: f32 = 0.45;
+/// How strongly a palette color tints its cells of a row (1 is the color
+/// as it is; less lets the row's own color show through and darkens it).
+const TINT: f32 = 0.75;
 
 /// How see-through the copy of a dragged row is.
 const GHOST: f32 = 0.7;
@@ -44,10 +48,10 @@ pub(crate) struct LayerPalette {
     pub two_panes: bool,
     /// Searching, and for what (Search Layer).
     pub search: Option<SearchLayer>,
-    /// The palette color menu is open.
-    pub color_menu: bool,
     /// The ruler menu is open.
     pub ruler_menu: bool,
+    /// The layer whose mode menu (normal, draft, reference) is open.
+    pub(crate) mode_menu: Option<EntityId>,
     /// Where the buttons that take a dragged layer were last drawn: New
     /// Raster Layer (a copy) and New Layer Folder (wrapped in one).
     pub(crate) drop_targets: Vec<(Rect, &'static str)>,
@@ -70,15 +74,9 @@ pub(crate) struct EyeSweep {
 
 /// The switches over the list, as Clip Studio Paint has them: each a
 /// command, or one of the palette's own (`palette.*`).
-const SWITCHES: [&str; 12] = [
+const SWITCHES: [&str; 6] = [
     "layer.toggle.clip",
-    "layer.toggle.reference",
-    "layer.toggle.draft",
-    "layer.toggle.lock",
     "layer.toggle.lock_alpha",
-    "layer.mask.toggle",
-    "palette.mask_link",
-    "palette.color",
     "layer.toggle.layer_color",
     "palette.ruler",
     "palette.two_panes",
@@ -86,17 +84,102 @@ const SWITCHES: [&str; 12] = [
 ];
 
 /// The actions over the list.
-const ACTIONS: [&str; 9] = [
+const ACTIONS: [&str; 7] = [
     "layer.new",
     "layer.new.vector",
     "layer.new.folder",
     "layer.duplicate",
     "layer.transfer_down",
     "layer.merge_down",
-    "layer.mask.outside",
-    "layer.mask.apply",
     "layer.delete",
 ];
+
+/// What a layer is for: drawn as usual, a draft (left out of exports) or a
+/// reference (other tools look at it). A layer is one of the three.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LayerMode {
+    Normal,
+    Draft,
+    Reference,
+    /// The layer's pixels mask the layers below it in its folder.
+    Mask,
+}
+
+impl LayerMode {
+    const ALL: [Self; 4] = [Self::Normal, Self::Draft, Self::Reference, Self::Mask];
+
+    fn of(arena: &sue_core::Arena, info: &doc::LayerInfo) -> Self {
+        if doc::is_masking(arena, info.id) {
+            Self::Mask
+        } else if doc::is_reference(arena, info.id) {
+            Self::Reference
+        } else if info.style.draft {
+            Self::Draft
+        } else {
+            Self::Normal
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Draft => "draft",
+            Self::Reference => "reference",
+            Self::Mask => "mask",
+        }
+    }
+
+    fn icon(self) -> WmIcon {
+        match self {
+            Self::Normal => WmIcon::Layers,
+            Self::Draft => WmIcon::LayerDraft,
+            Self::Reference => WmIcon::LayerReference,
+            Self::Mask => WmIcon::LayerMask,
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            Self::Normal => tr!("layer-mode-normal"),
+            Self::Draft => tr!("layer-mode-draft"),
+            Self::Reference => tr!("layer-mode-reference"),
+            Self::Mask => tr!("layer-mode-mask"),
+        }
+    }
+
+    /// Whether the layer can be in this mode: only a layer of pixels can
+    /// be a mask.
+    fn fits(self, info: &doc::LayerInfo, is_folder: bool) -> bool {
+        self != Self::Mask || (!is_folder && info.kind == LayerKind::Raster)
+    }
+
+    /// The edit that makes every layer of `ids` this mode (the other two
+    /// switched off), one step to undo; `None` when they all are.
+    fn edit(self, arena: &sue_core::Arena, ids: &[EntityId]) -> Option<doc::Edit> {
+        let mut edit = doc::Edit::new(tr!("set-layer-mode", mode = self.label()));
+        let mut changed = false;
+        for id in ids {
+            let Ok(entity) = arena.get_by_id(*id) else {
+                continue;
+            };
+            for (key, wanted) in [
+                (picture::DRAFT, self == Self::Draft),
+                (doc::REFERENCE, self == Self::Reference),
+                (doc::MASKING, self == Self::Mask),
+            ] {
+                let now = entity
+                    .property(key)
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if now != wanted {
+                    edit = edit.then(SetProperty::new(*id, key, wanted));
+                    changed = true;
+                }
+            }
+        }
+        changed.then_some(edit)
+    }
+}
 
 /// What happened in the list this frame, done once it is drawn.
 #[derive(Default)]
@@ -116,10 +199,16 @@ struct RowEvents {
     /// starts.
     cel: Option<(usize, u32)>,
     toggle: Option<(EntityId, bool)>,
+    /// A row's palette color button was clicked: Color Settings opens for
+    /// the layer.
+    palette: Option<EntityId>,
+    /// A row's lock was clicked: the layer locks (`true`) or unlocks.
+    lock: Option<(EntityId, bool)>,
+    /// A row's mode was chosen: the layer becomes normal, a draft or a
+    /// reference.
+    mode: Option<(EntityId, LayerMode)>,
     rename: Option<(EntityId, String, bool)>,
     fold: Option<(EntityId, bool)>,
-    mask: Option<EntityId>,
-    link: Option<(EntityId, bool)>,
     reopen: Option<(EntityId, crate::filters::Filter, String)>,
     dragging: Option<EntityId>,
     dropped: Option<EntityId>,
@@ -228,11 +317,6 @@ impl SuePaint {
             .is_some_and(|info| info.kind == LayerKind::Paper);
         match command {
             _ if info.is_none() => tr!("why-pick-a-layer"),
-            "layer.mask.toggle" | "layer.mask.apply" | "palette.mask_link" => {
-                tr!("why-needs-a-mask")
-            }
-            "layer.mask.outside" if paper => tr!("why-not-on-paper"),
-            "layer.mask.outside" => tr!("why-has-a-mask"),
             "layer.merge_down" | "layer.transfer_down" if paper => tr!("why-not-on-paper"),
             "layer.merge_down" | "layer.transfer_down" => tr!("why-needs-raster-below"),
             "layer.merge_selected" => tr!("why-pick-two-layers"),
@@ -253,28 +337,7 @@ impl SuePaint {
         command: &str,
         cx: &AppletContext<'_>,
     ) -> (String, WmIcon, String, Option<bool>, bool) {
-        let arena = &cx.world.arena;
-        let current = self.layer();
-        let mask = current.and_then(|layer| doc::mask_of(arena, layer));
         match command {
-            "palette.mask_link" => (
-                if current.is_some_and(|layer| doc::mask_linked(arena, layer)) {
-                    tr!("unlink-mask-from-layer")
-                } else {
-                    tr!("link-mask-to-layer")
-                },
-                WmIcon::Link,
-                String::new(),
-                Some(current.is_some_and(|layer| mask.is_some() && doc::mask_linked(arena, layer))),
-                mask.is_some(),
-            ),
-            "palette.color" => (
-                tr!("change-palette-color"),
-                WmIcon::PaletteColorSet,
-                String::new(),
-                Some(self.layer_palette.color_menu),
-                current.is_some(),
-            ),
             "palette.ruler" => (
                 tr!("set-showing-area-of-ruler"),
                 WmIcon::ToolRuler,
@@ -509,18 +572,9 @@ impl SuePaint {
         self.blend_and_opacity(ui, top, current.as_ref(), cx, theme);
         let (clicked, below) =
             self.palette_buttons(ui, body, top.bottom() + metrics.pad, cx, theme);
-        let anchor = self
-            .layer_palette
-            .buttons
-            .iter()
-            .find(|(_, command)| *command == "palette.color")
-            .map(|(rect, _)| *rect);
         if let Some(command) = clicked {
             self.palette_command(command, cx);
             return;
-        }
-        if let Some(anchor) = anchor {
-            self.palette_color_menu(ui, anchor, cx, theme);
         }
         let ruler = self
             .layer_palette
@@ -561,15 +615,6 @@ impl SuePaint {
     /// Runs a button of the palette: a command, or a switch of its own.
     fn palette_command(&mut self, command: &str, cx: &mut AppletContext<'_>) {
         match command {
-            "palette.mask_link" => {
-                if let Some(layer) = self.layer() {
-                    let linked = doc::mask_linked(&cx.world.arena, layer);
-                    if let Some(edit) = doc::set_mask_linked(&cx.world.arena, layer, !linked) {
-                        Self::apply(cx, edit);
-                    }
-                }
-            }
-            "palette.color" => self.layer_palette.color_menu = !self.layer_palette.color_menu,
             "palette.ruler" => self.layer_palette.ruler_menu = !self.layer_palette.ruler_menu,
             "palette.two_panes" => self.layer_palette.two_panes = !self.layer_palette.two_panes,
             "palette.search" => {
@@ -580,98 +625,6 @@ impl SuePaint {
             }
             _ => self.run(command, cx),
         }
-    }
-
-    /// The palette color menu under `anchor`: No Palette Color and each
-    /// offered color, for the current and every picked layer.
-    fn palette_color_menu(
-        &mut self,
-        ui: &Ui,
-        anchor: Rect,
-        cx: &mut AppletContext<'_>,
-        theme: &Theme,
-    ) {
-        if !self.layer_palette.color_menu {
-            return;
-        }
-        let mut open = true;
-        let mut chosen = None;
-        let current = self
-            .layer()
-            .and_then(|layer| doc::palette_color(&cx.world.arena, layer));
-        sue_wm::ui::popover(
-            ui.ctx(),
-            Id::unique("sue-paint-palette-color"),
-            anchor,
-            &mut open,
-            theme,
-            |ui| {
-                let density = Density::Compact;
-                let width = theme.space(Space::S9) * 4.0;
-                let options = std::iter::once(("none", None)).chain(
-                    doc::PALETTE_COLORS
-                        .iter()
-                        .map(|(name, rgb)| (*name, Some(*rgb))),
-                );
-                for (name, rgb) in options {
-                    let label = if rgb.is_some() {
-                        sue_lang::text("paint", &format!("palette-color-{name}"))
-                    } else {
-                        tr!("no-palette-color")
-                    };
-                    let (rect, response) = ui
-                        .allocate_exact_size(egui::Vec2::new(width, density.row()), Sense::click());
-                    let on = rgb.map(|[r, g, b]| sue_core::Color::srgb8(r, g, b)) == current;
-                    if response.hovered() || on {
-                        ui.painter().rect_filled(
-                            rect,
-                            theme.radius(Radius::Sm),
-                            if on {
-                                theme.fill_selected()
-                            } else {
-                                theme.fill_hover()
-                            },
-                        );
-                    }
-                    let swatch = Rect::from_center_size(
-                        pos2(rect.left() + density.row() / 2.0, rect.center().y),
-                        egui::Vec2::splat(density.icon()),
-                    );
-                    let _ = match rgb {
-                        Some([r, g, b]) => ui.painter().rect_filled(
-                            swatch,
-                            theme.radius(Radius::Xs),
-                            Color32::from_rgb(r, g, b),
-                        ),
-                        None => ui.painter().rect_stroke(
-                            swatch,
-                            theme.radius(Radius::Xs),
-                            theme.hairline(),
-                            StrokeKind::Inside,
-                        ),
-                    };
-                    ui.painter().text(
-                        pos2(rect.left() + density.row(), rect.center().y),
-                        Align2::LEFT_CENTER,
-                        &label,
-                        theme.text_font(TextRole::Body),
-                        theme.text,
-                    );
-                    response.widget_info(|| {
-                        egui::WidgetInfo::selected(egui::Role::Button, true, on, &label)
-                    });
-                    sue_wm::ui::focus_ring(ui, &response, theme.radius(Radius::Sm), theme);
-                    if response.clicked() {
-                        chosen = Some(name);
-                    }
-                }
-            },
-        );
-        if let Some(name) = chosen {
-            self.set_palette_color_named(cx, name);
-            open = false;
-        }
-        self.layer_palette.color_menu = open;
     }
 
     /// The ruler menu under `anchor` (Clip Studio Paint's Set showing area
@@ -954,19 +907,44 @@ impl SuePaint {
                     sue_wm::ui::focus_ring(ui, &response, theme.radius(Radius::Xs), theme);
                     let mid = full.center().y;
                     let cell = metrics.icon + metrics.pad;
-                    // The palette color: the eye's and the box's cells
-                    // tinted (only a label, the picture never shows it).
-                    let tint = doc::palette_color(arena, info.id).map(|color| {
-                        let [r, g, b] =
-                            crate::color::bytes(color.to_space(sue_core::ColorSpace::Srgb).rgb);
-                        Color32::from_rgb(r, g, b)
-                    });
                     let lead = Rect::from_min_size(
                         pos2(full.left() + metrics.gap, full.top()),
                         egui::Vec2::new(cell * 2.0, metrics.row),
                     );
-                    if let Some(tint) = tint {
-                        painter.rect_filled(lead, CornerRadius::ZERO, tint.linear_multiply(TINT));
+                    // The palette color: the cells of the eye, the box and
+                    // the button tinted with it (only a label, the picture
+                    // never shows it).
+                    if let Some(color) = doc::palette_color(arena, info.id) {
+                        let [r, g, b] =
+                            crate::color::bytes(color.to_space(sue_core::ColorSpace::Srgb).rgb);
+                        painter.rect_filled(
+                            lead,
+                            CornerRadius::ZERO,
+                            Color32::from_rgb(r, g, b).linear_multiply(TINT),
+                        );
+                    }
+                    // The eye and the box stand over the palette color
+                    // button: two cells, centered in the row together.
+                    let top_y =
+                        full.top() + ((metrics.row - cell * 2.0) / 2.0).max(0.0) + cell / 2.0;
+                    // The strip itself is the button: a click on it (the eye
+                    // and the box, drawn after, take their own clicks)
+                    // opens Color Settings to choose the palette color.
+                    let color_name = tr!("change-palette-color");
+                    let color_response = ui.interact(
+                        lead,
+                        Id::unique(("sue-paint-row-palette", info.id.to_u128())),
+                        Sense::click(),
+                    );
+                    if color_response.hovered() {
+                        painter.rect_filled(lead, CornerRadius::ZERO, theme.fill_hover());
+                    }
+                    color_response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, &color_name)
+                    });
+                    sue_wm::ui::focus_ring(ui, &color_response, theme.radius(Radius::Xs), theme);
+                    if tooltip(color_response, &Tip::new(&color_name), theme).clicked() {
+                        events.palette = Some(info.id);
                     }
                     // Layer Settings, Display palette colors in parent
                     // folder: a folder's row shows the palette colors of
@@ -1026,7 +1004,7 @@ impl SuePaint {
                     });
                     let visible = shown_cel.unwrap_or(info.style.visible);
                     let eye = Rect::from_center_size(
-                        pos2(lead.left() + cell / 2.0, mid),
+                        pos2(lead.left() + cell / 2.0, top_y),
                         egui::Vec2::splat(cell),
                     );
                     let eye_name = if visible {
@@ -1062,7 +1040,7 @@ impl SuePaint {
                     // to pick several (a cel locked against keyframes shows
                     // a lock beside the pen).
                     let pick_cell = Rect::from_center_size(
-                        pos2(lead.left() + cell * 1.5, mid),
+                        pos2(lead.left() + cell * 1.5, top_y),
                         egui::Vec2::splat(cell),
                     );
                     if chosen {
@@ -1172,71 +1150,6 @@ impl SuePaint {
                         }
                     }
                     let arena = &cx.world.arena;
-                    // The mask beside the layer and the link between them.
-                    if let Some(mask) = doc::mask_of(arena, info.id) {
-                        let linked = doc::mask_linked(arena, info.id);
-                        let link = Rect::from_center_size(
-                            pos2(left + metrics.icon / 2.0, mid),
-                            egui::Vec2::new(metrics.icon, cell),
-                        );
-                        let link_name = if linked {
-                            tr!("unlink-mask-from-layer")
-                        } else {
-                            tr!("link-mask-to-layer")
-                        };
-                        if sue_wm::ui::icon_button(
-                            ("sue-paint-mask-link", info.id.to_u128()),
-                            WmIcon::Link,
-                            &link_name,
-                        )
-                        .selected(linked)
-                        .quiet()
-                        .show_at(ui, link, theme)
-                        .clicked()
-                        {
-                            events.link = Some((info.id, !linked));
-                        }
-                        let mask_rect = Rect::from_min_size(
-                            pos2(link.right() + metrics.gap, thumb.top()),
-                            metrics.thumb,
-                        );
-                        let revision = arena.get_by_id(mask).map_or(0, sue_core::Entity::revision);
-                        self.layer_thumbnail(ui, mask_rect, mask, revision, cx, theme);
-                        let on = doc::mask_on(&cx.world.arena, info.id);
-                        if !on {
-                            ui.painter()
-                                .rect_filled(mask_rect, CornerRadius::ZERO, theme.scrim());
-                        }
-                        let editing = chosen && self.doc().is_some_and(|doc| doc.mask_edit);
-                        if editing {
-                            ui.painter().rect_stroke(
-                                mask_rect,
-                                theme.radius(Radius::Xs),
-                                theme.selected_stroke(),
-                                StrokeKind::Outside,
-                            );
-                        }
-                        let mask_name = tr!("draw-mask-pen-shows-eraser-hides");
-                        let mask_response = ui.interact(
-                            mask_rect,
-                            Id::unique(("sue-paint-mask", info.id.to_u128())),
-                            Sense::click(),
-                        );
-                        mask_response.widget_info(|| {
-                            egui::WidgetInfo::selected(
-                                egui::Role::Button,
-                                true,
-                                editing,
-                                &mask_name,
-                            )
-                        });
-                        sue_wm::ui::focus_ring(ui, &mask_response, theme.radius(Radius::Xs), theme);
-                        if tooltip(mask_response, &Tip::new(&mask_name), theme).clicked() {
-                            events.mask = Some(info.id);
-                        }
-                        left = mask_rect.right() + metrics.pad;
-                    }
-                    let arena = &cx.world.arena;
                     // The marks at the right end: the lock, the badges of
                     // effects that are on, keyframes. Each tells its name
                     // when the pointer rests on it.
@@ -1252,8 +1165,33 @@ impl SuePaint {
                         marks.push((at, name));
                         at
                     };
-                    if info.locked {
-                        mark(&mut right, WmIcon::Lock, muted, tr!("layer-mark-locked"));
+                    // The lock, a button of its own at the row's right
+                    // end: closed while the layer is locked, open (and
+                    // quiet) while it is not.
+                    let lock_at = Rect::from_center_size(
+                        pos2(right - cell / 2.0, mid),
+                        egui::Vec2::splat(cell),
+                    );
+                    right = lock_at.left() - metrics.gap;
+                    let lock_name = if info.locked {
+                        tr!("unlock-layer")
+                    } else {
+                        tr!("lock-layer")
+                    };
+                    let lock_response = sue_wm::ui::icon_button(
+                        ("sue-paint-row-lock", info.id.to_u128()),
+                        if info.locked {
+                            WmIcon::Lock
+                        } else {
+                            WmIcon::Unlock
+                        },
+                        &lock_name,
+                    )
+                    .quiet()
+                    .selected(info.locked)
+                    .show_at(ui, lock_at, theme);
+                    if lock_response.clicked() {
+                        events.lock = Some((info.id, !info.locked));
                     }
                     if let Ok(entity) = arena.get_by_id(info.id) {
                         let effects = crate::effects::Effects::of(entity, 72.0);
@@ -1429,18 +1367,79 @@ impl SuePaint {
                             }
                             _ => info.name.clone(),
                         };
+                        let name_font = theme.text_font(TextRole::Body);
+                        let name_color = if visible { theme.text } else { muted };
+                        let name_height = painter
+                            .layout_no_wrap(name.clone(), name_font.clone(), name_color)
+                            .size()
+                            .y;
+                        // The mode icon, before the name.
+                        let side = metrics.icon + metrics.gap;
+                        let name_left = left + side + metrics.gap;
                         painter
                             .with_clip_rect(Rect::from_min_max(
-                                pos2(left, full.top()),
+                                pos2(name_left, full.top()),
                                 pos2(right, full.bottom()),
                             ))
                             .text(
-                                pos2(left, mid + metrics.gap),
+                                pos2(name_left, mid + metrics.gap),
                                 Align2::LEFT_TOP,
                                 name,
-                                theme.text_font(TextRole::Body),
-                                if visible { theme.text } else { muted },
+                                name_font,
+                                name_color,
                             );
+                        let mode = LayerMode::of(arena, info);
+                        let mode_at = Rect::from_center_size(
+                            pos2(left + side / 2.0, mid + metrics.gap + name_height / 2.0),
+                            egui::Vec2::splat(side),
+                        );
+                        let mode_name = tr!("layer-mode-now", mode = mode.label());
+                        let mode_response = sue_wm::ui::icon_button(
+                            ("sue-paint-row-mode", info.id.to_u128()),
+                            mode.icon(),
+                            &mode_name,
+                        )
+                        .quiet()
+                        .selected(mode != LayerMode::Normal)
+                        .show_at(ui, mode_at, theme);
+                        if mode_response.clicked() {
+                            self.layer_palette.mode_menu =
+                                (self.layer_palette.mode_menu != Some(info.id)).then_some(info.id);
+                        }
+                        if self.layer_palette.mode_menu == Some(info.id) {
+                            let mut open = true;
+                            let mut picked = None;
+                            sue_wm::ui::popover(
+                                ui.ctx(),
+                                Id::unique(("sue-paint-row-mode-menu", info.id.to_u128())),
+                                mode_at,
+                                &mut open,
+                                theme,
+                                |ui| {
+                                    for option in LayerMode::ALL {
+                                        if !option.fits(info, is_folder) {
+                                            continue;
+                                        }
+                                        if sue_wm::ui::radio(
+                                            ("sue-paint-row-mode-option", option.id()),
+                                            &option.label(),
+                                            option == mode,
+                                        )
+                                        .show(ui, theme)
+                                        .clicked()
+                                        {
+                                            picked = Some(option);
+                                        }
+                                    }
+                                },
+                            );
+                            if !open || picked.is_some() {
+                                self.layer_palette.mode_menu = None;
+                            }
+                            if let Some(option) = picked {
+                                events.mode = Some((info.id, option));
+                            }
+                        }
                     }
                     if info.style.clip {
                         // Clipped to the layer below: a line down the left
@@ -1514,7 +1513,7 @@ impl SuePaint {
     }
 
     /// The short list a right click on a layer opens, in Clip Studio
-    /// Paint's order: making layers, then masks, rulers, settings and
+    /// Paint's order: making layers, then rulers, settings and
     /// selections, then turning and merging.
     fn layer_row_menu(&self) -> Vec<sue_wm::MenuItem> {
         use sue_wm::MenuItem;
@@ -1544,20 +1543,6 @@ impl SuePaint {
             MenuItem::action(label, command)
         };
         let sub_of = |command: &str| holding(&all, command).cloned();
-        let palette_colors = MenuItem::sub(
-            tr!("change-palette-color"),
-            std::iter::once(MenuItem::action(
-                tr!("no-palette-color"),
-                "layer.palette_color.none",
-            ))
-            .chain(doc::PALETTE_COLORS.iter().map(|(name, _)| {
-                MenuItem::action(
-                    sue_lang::text("paint", &format!("palette-color-{name}")),
-                    format!("layer.palette_color.{name}"),
-                )
-            }))
-            .collect(),
-        );
         let mut items = vec![action("layer.new.raster_top")];
         items.extend(sub_of("layer.new.vector"));
         items.extend(sub_of("layer.correction.levels"));
@@ -1572,10 +1557,9 @@ impl SuePaint {
             .map(action),
         );
         items.push(MenuItem::Separator);
-        items.extend(sub_of("layer.mask.apply"));
         items.extend(sub_of("layer.ruler.show"));
         items.extend(sub_of("layer.toggle.draft"));
-        items.push(palette_colors);
+        items.extend(["layer.palette_color.choose", "layer.palette_color.none"].map(action));
         items.extend(sub_of("select.add_layer"));
         items.extend(["layer.rasterize", "layer.convert"].map(action));
         items.push(MenuItem::Separator);
@@ -1651,7 +1635,6 @@ impl SuePaint {
             && let Some(doc) = self.doc_mut()
         {
             if doc.layer != Some(id) {
-                doc.mask_edit = false;
                 doc.picked.clear();
             }
             doc.layer = Some(id);
@@ -1663,7 +1646,6 @@ impl SuePaint {
             if let Some(before) = doc.layer.replace(id) {
                 doc.picked.push(before);
             }
-            doc.mask_edit = false;
         }
         if let Some((track, frame)) = events.cel {
             if let Some(doc) = self.doc_mut() {
@@ -1700,6 +1682,49 @@ impl SuePaint {
                 vec![id]
             };
             if let Some(edit) = doc::set_layers(&cx.world.arena, &ids, picture::VISIBLE, visible) {
+                Self::apply(cx, edit);
+            }
+        }
+        if let Some(id) = events.palette {
+            // The layer becomes the current one (a picked layer keeps
+            // every picked layer picked), then Color Settings opens: its
+            // color goes to the current and every picked layer.
+            if let Some(doc) = self.doc_mut() {
+                if doc.picked.contains(&id) {
+                    doc.picked.retain(|known| *known != id);
+                    if let Some(before) = doc.layer.replace(id) {
+                        doc.picked.push(before);
+                    }
+                } else {
+                    if doc.layer != Some(id) {
+                        doc.picked.clear();
+                    }
+                    doc.layer = Some(id);
+                }
+            }
+            self.open_palette_color_settings(&cx.world.arena);
+        }
+        if let Some((id, locked)) = events.lock {
+            // The lock of a picked layer locks or unlocks every picked one.
+            let picked = self.picked_layers(&cx.world.arena);
+            let ids = if picked.contains(&id) {
+                picked
+            } else {
+                vec![id]
+            };
+            if let Some(edit) = doc::set_layers(&cx.world.arena, &ids, picture::LOCKED, locked) {
+                Self::apply(cx, edit);
+            }
+        }
+        if let Some((id, mode)) = events.mode {
+            // The mode of a picked layer goes to every picked one.
+            let picked = self.picked_layers(&cx.world.arena);
+            let ids = if picked.contains(&id) {
+                picked
+            } else {
+                vec![id]
+            };
+            if let Some(edit) = mode.edit(&cx.world.arena, &ids) {
                 Self::apply(cx, edit);
             }
         }
@@ -1745,11 +1770,6 @@ impl SuePaint {
         if let Some((id, open)) = events.fold {
             Self::apply(cx, doc::set(id, doc::OPEN, open));
         }
-        if let Some((id, linked)) = events.link
-            && let Some(edit) = doc::set_mask_linked(&cx.world.arena, id, linked)
-        {
-            Self::apply(cx, edit);
-        }
         // A press on an eye moved over other eyes sweeps them: the row
         // under the eye is not dragged by it.
         if let Some(id) = events.dragging
@@ -1788,14 +1808,6 @@ impl SuePaint {
         }
         if let Some((id, filter, text)) = events.reopen {
             self.dialog = Some(crate::dialogs::Dialog::Correction(id, filter, text, false));
-        }
-        if let Some(id) = events.mask
-            && let Some(doc) = self.doc_mut()
-        {
-            // The mask of the current layer toggles; another layer's mask
-            // picks that layer with its mask.
-            doc.mask_edit = doc.layer != Some(id) || !doc.mask_edit;
-            doc.layer = Some(id);
         }
         if let Some((id, name, cancelled)) = events.rename {
             self.renaming = None;
@@ -1925,14 +1937,7 @@ impl SuePaint {
             if out.iter().any(|(_, known)| *known == shown) {
                 continue;
             }
-            let name = doc::PALETTE_COLORS
-                .iter()
-                .find(|(_, of)| *of == [r, g, b])
-                .and_then(|(name, _)| {
-                    crate::commands::registry().label(&format!("layer.palette_color.{name}"))
-                })
-                .unwrap_or_else(|| format!("#{r:02x}{g:02x}{b:02x}"));
-            out.push((name, shown));
+            out.push((format!("#{r:02x}{g:02x}{b:02x}"), shown));
         }
         out
     }

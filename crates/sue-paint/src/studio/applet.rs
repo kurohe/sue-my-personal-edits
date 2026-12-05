@@ -628,10 +628,17 @@ impl SueApplet for SuePaint {
     fn captures_keys(&self) -> bool {
         // A dialog, a stroke or words being typed own the keys, so the
         // global undo cannot pull pixels from under a preview, a pen or a
-        // caret.
+        // caret. So does an open transform or puppet warp: it read the
+        // layer's pixels once, when it began, and holds the lifted piece
+        // and the layer without it until it is kept or cancelled. An undo
+        // (or a save) in between would change the layer under that copy,
+        // and the ghost would go on drawing pixels that are not there.
         self.dialog.is_some()
+            || self.color_picking.is_some()
             || self.gesture.is_some()
             || self.typing.is_some()
+            || self.transform.is_some()
+            || self.warp.is_some()
             || self.files.dialog_open()
     }
 
@@ -911,8 +918,6 @@ impl SuePaint {
             "layer-comps" => self.export_comps(cx, path),
             "exposure-sheet-out" => self.export_exposure_sheet(cx, path),
             "light-table-file" => self.light_table_file(cx, path),
-            "pose-scanner" => self.scan(cx, path, false),
-            "hand-scanner" => self.scan(cx, path, true),
             "exposure-sheet-in" => self.import_exposure_sheet(cx, path),
             "anim-cels" => self.export_cels(cx, path),
             "timelapse" => self.export_timelapse(cx, path),

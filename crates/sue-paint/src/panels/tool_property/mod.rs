@@ -833,11 +833,55 @@ impl SuePaint {
             return None;
         }
         ui.spacing_mut().item_spacing.y = theme.space(Space::S3);
+        self.engine_row(ui, theme);
         let sub = self.toolbox.current();
         let hidden = sub.hidden.clone();
         let enabled = !sub.locked;
         let mut rows = Rows::property(&hidden, self.tool_palettes.headings, enabled, theme);
         self.sub_tool_rows(ui, &mut rows, tool, theme)
+    }
+}
+
+impl SuePaint {
+    /// The brush engine dropdown at the top of Tool Property: the engines
+    /// (sub tool kinds) the current tool holds. Picks the engine's first
+    /// sub tool.
+    fn engine_row(&mut self, ui: &mut Ui, theme: &Theme) {
+        const ENGINES: [Tool; 5] = [
+            Tool::Pen,
+            Tool::Pencil,
+            Tool::Brush,
+            Tool::Airbrush,
+            Tool::Decoration,
+        ];
+        let slot = self.toolbox.current_entry();
+        let engines: Vec<Tool> = ENGINES
+            .into_iter()
+            .filter(|engine| slot.holds(*engine))
+            .collect();
+        if engines.len() < 2 {
+            return;
+        }
+        let kind = slot.kind;
+        let now = self.toolbox.current().tool;
+        let mut chosen = engines.iter().position(|e| *e == now).unwrap_or(0);
+        let names: Vec<String> = engines.iter().map(|e| e.label()).collect();
+        let changed =
+            sue_wm::ui::input::dropdown(("sue-paint-brush-engine", "engine"), &mut chosen, &names)
+                .label(&tr!("brush-engine"))
+                .width(ui.available_width())
+                .show(ui, theme)
+                .changed();
+        if changed
+            && let Some(index) = self
+                .toolbox
+                .current_entry()
+                .subs()
+                .iter()
+                .position(|sub| sub.tool == engines[chosen])
+        {
+            self.toolbox.pick_sub(kind, index);
+        }
     }
 }
 

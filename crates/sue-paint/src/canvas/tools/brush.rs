@@ -9,7 +9,6 @@ use egui::Rect;
 use sue_wm::AppletContext;
 
 use super::Press;
-use crate::doc;
 use crate::studio::{Gesture, SuePaint};
 use crate::tools::{SubTool, Tool};
 
@@ -60,13 +59,9 @@ impl SuePaint {
         let Some(doc) = self.docs.get(self.active) else {
             return;
         };
-        if let Ok(info) = self.mask_drawable(&cx.world.arena) {
-            let mask = doc
-                .mask_edit
-                .then(|| doc::mask_of(&cx.world.arena, info.id))
-                .flatten();
+        if let Ok(info) = self.drawable(&cx.world.arena) {
             let eraser = sub.tip.eraser || self.transparent;
-            if mask.is_none() && eraser && crate::vector::is_vector(&cx.world.arena, info.id) {
+            if eraser && crate::vector::is_vector(&cx.world.arena, info.id) {
                 // Taking lines away works on the lines as they are kept,
                 // not where keyframes show them.
                 if self.refuse_keyframed(cx, false) {

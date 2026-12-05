@@ -50,14 +50,21 @@ fn on_vector(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     when(info.is_some_and(|info| vector::is_vector(facts.arena, info.id)))
 }
 
-/// Works while there is a step to undo.
-fn can_undo(_: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    when(facts.history.can_undo())
+/// A transform or puppet warp in progress holds its own copy of the
+/// layers' pixels, read when it began; history stays still until it is
+/// kept or cancelled, so that copy never goes stale.
+fn editing_copy(paint: &SuePaint) -> bool {
+    paint.transform.is_some() || paint.warp.is_some()
 }
 
-/// Works while there is a step to redo.
-fn can_redo(_: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    when(facts.history.can_redo())
+/// Works while there is a step to undo (and no transform holds a copy).
+fn can_undo(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
+    when(facts.history.can_undo() && !editing_copy(paint))
+}
+
+/// Works while there is a step to redo (and no transform holds a copy).
+fn can_redo(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
+    when(facts.history.can_redo() && !editing_copy(paint))
 }
 
 // What each command does.
@@ -75,12 +82,16 @@ fn step_history(cx: &mut AppletContext<'_>, redo: bool) {
     }
 }
 
-fn undo(_: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    step_history(cx, false);
+fn undo(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
+    if !editing_copy(paint) {
+        step_history(cx, false);
+    }
 }
 
-fn redo(_: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    step_history(cx, true);
+fn redo(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
+    if !editing_copy(paint) {
+        step_history(cx, true);
+    }
 }
 
 fn cut(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
@@ -358,7 +369,7 @@ fn rotate180(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 /// (4 by 4 at first, or as many as were chosen last), each dragged to bend
 /// what is near it.
 fn mesh(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    paint.start_transform_in(cx, crate::transform::Mode::ScaleRotate, true);
+    paint.start_transform_in(cx, crate::transform_ui::Mode::ScaleRotate, true);
     if paint.transform.is_some() {
         cx.notify(tr!("mesh-transformation-drag-points-bend-layer"));
     }

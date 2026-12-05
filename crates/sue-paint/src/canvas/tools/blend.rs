@@ -1,7 +1,5 @@
 //! The Blend tool on the canvas: blur, finger tip and copy stamp dabbed
-//! along the drag, the whole drag one undo step. Editing a layer's mask,
-//! they blend the mask (softening its edge, say), in its own pixels where
-//! it sits.
+//! along the drag, the whole drag one undo step.
 
 use egui::{Pos2, Rect};
 use sue_wm::{AppletContext, ArenaEdit};
@@ -22,8 +20,7 @@ impl SuePaint {
     /// The Blend tool pressed: a blend drag begins (Copy stamp needs its
     /// source set first). A blender of the brush engine (Blend, Painterly
     /// blender and the rest) is a stroke of the engine on the layer's own
-    /// pixels; in a layer mask, which holds only how much shows, it
-    /// softens the mask as Blur does.
+    /// pixels.
     pub(super) fn blend_press(&mut self, press: &Press, sub: &SubTool, cx: &mut AppletContext<'_>) {
         let p = press.p;
         // The blend reads and writes the layer where it is kept, not
@@ -31,7 +28,7 @@ impl SuePaint {
         if self.refuse_keyframed(cx, false) {
             return;
         }
-        let info = match self.mask_paintable(&cx.world.arena) {
+        let info = match self.paintable(&cx.world.arena) {
             Ok(info) => info,
             Err(error) => {
                 cx.fail(error);
@@ -39,14 +36,7 @@ impl SuePaint {
             }
         };
         let arena = &cx.world.arena;
-        // Editing the mask: the mask is what blends.
-        let mask = self
-            .docs
-            .get(self.active)
-            .filter(|doc| doc.mask_edit)
-            .and_then(|_| doc::mask_of(arena, info.id))
-            .zip(doc::mask_offset(arena, info.id));
-        if mask.is_none() && crate::canvas::engine::is_blender(sub) {
+        if crate::canvas::engine::is_blender(sub) {
             self.engine_press(
                 press.pos,
                 sub,
@@ -57,7 +47,7 @@ impl SuePaint {
             );
             return;
         }
-        let (target, offset) = mask.unwrap_or((info.id, info.style.offset));
+        let (target, offset) = (info.id, info.style.offset);
         let Some(raster) = doc::raster(arena, target) else {
             return;
         };

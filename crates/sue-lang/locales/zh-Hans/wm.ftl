@@ -75,6 +75,7 @@ window-maximize = 最大化
 window-restore = 向下还原
 window-close = 关闭
 pick-a-color = 选取颜色
+color-hex-code = 十六进制颜色代码
 undo = 撤销
 nothing-to-undo = 无可撤销操作
 redo = 重做

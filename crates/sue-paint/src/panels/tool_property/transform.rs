@@ -11,8 +11,8 @@ use sue_wm::ui::Space;
 
 use super::{Category, Rows, name_cell, name_width};
 use crate::studio::SuePaint;
-use crate::transform::{Interpolation, Mode};
 use crate::transform_ui::Pivot;
+use crate::transform_ui::{Interpolation, Mode};
 
 /// The names of the interpolation choices, in [`Interpolation::ALL`]'s
 /// order.

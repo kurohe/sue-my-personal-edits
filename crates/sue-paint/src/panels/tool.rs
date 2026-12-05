@@ -446,8 +446,8 @@ impl SuePaint {
     /// The main and sub colors as Clip Studio Paint shows them, in the tool
     /// strip and under the color wheel alike: overlapping circles with the
     /// main one at `main_at` and the sub behind it, the swap arrow, and the
-    /// transparent color as a checkered pill below. A click picks which
-    /// one brushes use.
+    /// transparent color as a checkered pill below. A click opens Color Settings
+    /// on that color; the swap arrow is how brushes change colors.
     pub(super) fn color_circles(&mut self, ui: &mut Ui, main_at: Pos2, theme: &Theme) {
         let radius = theme.space(Space::S5);
         let diameter = theme.space(Space::S7);
@@ -489,9 +489,7 @@ impl SuePaint {
             self.sub_active && !self.transparent,
             &tr!("sub-color"),
         ) {
-            self.sub_active = true;
-            self.transparent = false;
-            self.hex = color::hex(self.sub);
+            self.open_color_settings(crate::dialogs::ColorTarget::Sub);
         }
         if disc(
             ui,
@@ -500,9 +498,7 @@ impl SuePaint {
             !self.sub_active && !self.transparent,
             &tr!("main-color"),
         ) {
-            self.sub_active = false;
-            self.transparent = false;
-            self.hex = color::hex(self.main);
+            self.open_color_settings(crate::dialogs::ColorTarget::Main);
         }
         let swap_side = theme.space(Space::S5) + theme.space(Space::S1);
         let swap = Rect::from_min_size(
@@ -566,7 +562,6 @@ impl SuePaint {
         if response.clicked() {
             self.transparent = !self.transparent;
         }
-        self.color_circles_double_click(ui, main_at);
     }
 }
 

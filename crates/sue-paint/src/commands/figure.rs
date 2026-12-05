@@ -55,22 +55,6 @@ fn register_pose(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) 
     paint.register_pose(cx);
 }
 
-/// Pose Scanner: a photo poses the current figure.
-fn pose_scanner(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    paint.pick_scan(cx, false);
-}
-
-/// Hand Scanner: a photo poses the current hand.
-fn hand_scanner(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    paint.pick_scan(cx, true);
-}
-
-/// Hand Scanner (camera): a hand held up to the camera poses the current
-/// 3D hand, or a hand of the current drawing figure, live.
-fn hand_scanner_camera(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    paint.open_hand_scanner(cx);
-}
-
 /// Flip pose: the figure mirrored left to right.
 fn flip(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     paint.pose_figure(cx, |now, _| Some(now.flipped()));
@@ -269,21 +253,6 @@ fn on_body(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     )
 }
 
-/// Works while the current layer holds a 3D hand.
-fn on_hand(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    super::when(
-        current_body(paint, facts.arena).is_some_and(|body| body.kind == crate::figure::Kind::Hand),
-    )
-}
-
-/// Works while the current layer holds something with hands: a 3D hand
-/// or a whole drawing figure.
-fn on_hands(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    super::when(
-        current_body(paint, facts.arena).is_some_and(|body| body.kind != crate::figure::Kind::Head),
-    )
-}
-
 /// `figure.preset.<n>` works while the current layer's figure, hand or
 /// head has a preset `n`.
 fn on_preset(paint: &SuePaint, facts: &Facts<'_>, call: Call<'_>) -> ItemState {
@@ -347,29 +316,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         Icon::MaterialPose,
         register_pose,
         on_figure,
-    ),
-    c(
-        "figure.pose_scanner",
-        "pose-scanner",
-        Icon::Picture,
-        pose_scanner,
-        on_body,
-    ),
-    c(
-        "figure.hand_scanner",
-        "hand-scanner",
-        Icon::Picture,
-        hand_scanner,
-        on_hand,
-    ),
-    // Recorded as the photo scanners are: an Auto Action opens the
-    // dialog, and what the camera sees then poses the hand.
-    c(
-        "figure.hand_scanner_camera",
-        "hand-scanner-camera",
-        Icon::ToolHand,
-        hand_scanner_camera,
-        on_hands,
     ),
     c(
         "figure.flip",

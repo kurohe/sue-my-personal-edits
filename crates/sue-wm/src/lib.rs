@@ -72,8 +72,9 @@ pub use catalog::{
     PropertyGroup, SettingsGroup, SettingsItem, SettingsPage,
 };
 pub use color_pick::{
-    ColorPick, WheelShape, alpha_bar, checker_fill, color_button, color_wheel, hls_of, hsv_of,
-    rgb_of, set_wheel_shape, swatch, wheel_shape,
+    ColorPick, ColorPopup, PopupClose, WheelShape, alpha_bar, checker_fill, color_button,
+    color_popup_at, color_wheel, color_wheel_sized, hls_of, hsv_of, rgb_of, set_wheel_shape,
+    swatch, wheel_shape,
 };
 pub use commands::{Call, Command, CommandRegistry, Facts, Flags};
 pub use config::{

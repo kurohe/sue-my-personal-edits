@@ -87,6 +87,7 @@ window-maximize = Maximizar
 window-restore = Restaurar
 window-close = Fechar
 pick-a-color = Escolher uma cor
+color-hex-code = Código de cor hexadecimal
 undo = Desfazer
 nothing-to-undo = Nada para desfazer
 redo = Refazer

@@ -1,10 +1,10 @@
-//! The color commands that are no tool key: Color Settings on the drawing
-//! color (a double click on a color opens the same dialog), New Color Set
+//! The color commands that are no tool key: Color Settings, the color popup
+//! on the drawing color (a double click on a color opens it too), New Color Set
 //! and Edit Color Sets (the Color Set palette's wrench has them). They are
 //! here so that the command palette offers them and a key can be given to
 //! them in Settings (none has one by default, as in Clip Studio Paint).
 //!
-//! Each opens a dialog and changes no document, so it has no undo pair, and
+//! Each opens a popup or a dialog and changes no document, so it has no undo pair, and
 //! Auto Actions do not record it.
 
 use sue_wm::{Command, Flags};

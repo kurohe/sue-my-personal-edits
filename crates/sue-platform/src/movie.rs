@@ -10,6 +10,7 @@
 //! - Android (P7-3 of the v0.0.8 plan) and the other systems (Phase 8)
 //!   have no MP4 route yet: they offer the AVI.
 
+#[cfg(any(target_os = "windows", test))]
 use sue_core::RasterTile2D;
 use sue_io::{MjpegAvi, MovieError, MovieFormat, MovieSettings, MovieSink};
 
@@ -88,6 +89,7 @@ fn open_mp4(settings: MovieSettings) -> Result<Box<dyn MovieSink>, MovieError> {
 }
 
 /// A float sample in -1 to 1 as a 16-bit one, clamped and rounded.
+#[cfg(any(target_os = "windows", test))]
 fn to_pcm16(sample: f32) -> i16 {
     (sample.clamp(-1.0, 1.0) * 32_767.0).round() as i16
 }
@@ -247,7 +249,6 @@ mod windows_mp4 {
 mod tests {
     use super::*;
     use sue_core::PixelFormat;
-    use sue_io::{MovieQuality, MovieSound, rgba_to_nv12};
 
     fn frame(width: u32, height: u32, rgba: [u8; 4]) -> RasterTile2D {
         RasterTile2D::from_bytes(
@@ -287,6 +288,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     mod on_windows {
         use super::*;
+        use sue_io::{MovieQuality, MovieSound, rgba_to_nv12};
         use sue_windows::media::read_mp4;
 
         /// A short known animation: a black square moving right over

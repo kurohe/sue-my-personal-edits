@@ -612,6 +612,76 @@ fn gather_group<'a>(
     })
 }
 
+/// A layer in Mask mode, met while gathering: the layers gathered so far
+/// in its folder (`stack` holds them, the picture's paper excepted)
+/// become one group that the layer's pixels mask, by their opacity, and
+/// the layer itself is not drawn. Hidden, it masks nothing. Answers
+/// `false` for a layer with no pixels to mask by, which is gathered as
+/// any other.
+fn mask_below<'a>(
+    arena: &'a Arena,
+    entity: &'a sue_core::Entity,
+    stack: &mut Vec<Layer<'a>>,
+    how: &Gathering<'_>,
+) -> bool {
+    let Some(raster) = entity
+        .component(ComponentKind::RasterTile2D)
+        .and_then(|component| component.as_raster())
+    else {
+        return false;
+    };
+    let mut style = LayerStyle::of(entity);
+    let mut outer = Vec::new();
+    passed_through(arena, entity.id(), how.view, &mut style, &mut outer);
+    if how
+        .view
+        .is_some_and(|view| view.hidden.contains(&entity.id()))
+    {
+        style.visible = false;
+    }
+    if !style.visible {
+        return true;
+    }
+    // The layers below it that are in its folder (or, with none around
+    // it, the whole stack): the stack's tail, since a folder's layers
+    // come together.
+    let parent = crate::doc::folders_around(arena, entity.id())
+        .into_iter()
+        .next();
+    let mut start = stack.len();
+    while start > 0 {
+        let inside = match (parent, stack[start - 1].id) {
+            (None, _) => true,
+            (Some(folder), Some(id)) => crate::doc::folders_around(arena, id).contains(&folder),
+            (Some(_), None) => false,
+        };
+        if !inside {
+            break;
+        }
+        start -= 1;
+    }
+    // The paper is what the picture stands on, not something to mask.
+    while start < stack.len() && matches!(stack[start].source, Source::Paper(_)) {
+        start += 1;
+    }
+    if start == stack.len() {
+        return true;
+    }
+    let offset = style.offset;
+    style.blend = sue_model::BlendMode::Normal;
+    style.opacity = 1.0;
+    style.clip = false;
+    style.draft = false;
+    style.offset = [0, 0];
+    let members = stack.split_off(start);
+    stack.push(Layer {
+        mask: Some(raster),
+        mask_offset: offset,
+        ..Layer::new(Source::Group(members), style)
+    });
+    true
+}
+
 /// The layers of `picture`, bottom first, ready to composite: each folder
 /// that is not Through becomes one layer holding its members (see
 /// [`Source::Group`]), and a Through folder's layers stay in the stack
@@ -669,6 +739,25 @@ pub(super) fn gather_view<'a>(
         }
         for folder in &chain[shared..] {
             open.push((Some(*folder), Vec::new()));
+        }
+        let masked = crate::doc::is_masking(arena, id)
+            && open
+                .last_mut()
+                .is_some_and(|(_, stack)| mask_below(arena, entity, stack, &how));
+        if masked {
+            // With Switch Using Layer Color on, a mask shows itself too:
+            // drawn in its layer color over the layers it masks.
+            let tinted = entity
+                .property(crate::effects::COLOR)
+                .and_then(sue_core::Value::as_bool)
+                .unwrap_or(false);
+            if tinted
+                && let Some(layer) = gather_layer(arena, entity, &how)
+                && let Some((_, stack)) = open.last_mut()
+            {
+                stack.push(layer);
+            }
+            continue;
         }
         if let Some(layer) = gather_layer(arena, entity, &how)
             && let Some((_, stack)) = open.last_mut()

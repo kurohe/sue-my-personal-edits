@@ -103,6 +103,7 @@ window-maximize = تكبير
 window-restore = استعادة
 window-close = إغلاق
 pick-a-color = اختر لونا
+color-hex-code = رمز اللون السداسي عشري
 undo = تراجع
 nothing-to-undo = لا يوجد شيء للتراجع عنه
 redo = إعادة

@@ -68,6 +68,7 @@ idle = En reposo
 close-esc = Cerrar (Esc)
 files = Archivos
 pick-a-color = Elegir un color
+color-hex-code = Código de color hexadecimal
 none = Ninguno
 curve-pen-pressure = Presión del lápiz
 curve-output = Salida

@@ -13,7 +13,6 @@ default-run = "sue"
 
 [dependencies]
 egui.workspace = true
-sue-ai.workspace = true
 sue-core.workspace = true
 sue-io.workspace = true
 sue-lang.workspace = true
@@ -23,9 +22,7 @@ sue-pkg.workspace = true
 sue-platform.workspace = true
 sue-rice.workspace = true
 sue-type.workspace = true
-sue-ve.workspace = true
 sue-wm.workspace = true
-sue-writer.workspace = true
 
 [lints]
 workspace = true

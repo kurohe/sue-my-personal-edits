@@ -1,6 +1,7 @@
 //! The Move layer tool on the canvas: a drag moves the current raster
 //! layer, every layer of the current folder, or (with a selection) only
-//! the pixels selected, one undo step when it is let go. With "Move the
+//! the pixels selected, one undo step when it is let go. All of it goes
+//! through the transform tool's Move handle (`crate::transform`). With "Move the
 //! object at the clicked position" it moves the layer painted where the
 //! click lands instead; with "Move layers in the selected area" every
 //! layer painted inside the selection, whole. Its Object to move can
@@ -9,7 +10,7 @@
 use egui::{Pos2, Rect};
 use sue_core::EntityId;
 use sue_core::txn::{Batch, SetProperty};
-use sue_model::picture::{self, LayerKind};
+use sue_model::picture;
 use sue_wm::{AppletContext, ArenaEdit};
 
 use super::Press;
@@ -19,15 +20,12 @@ use crate::studio::{Gesture, SuePaint};
 use crate::tools::{MOVES_GRID, MOVES_TONE, SubTool};
 
 impl SuePaint {
-    /// The Move layer tool pressed.
+    /// The Move layer tool pressed. Whatever moves is lifted into a
+    /// transform box and dragged by its Move handle, the way Free
+    /// Transform moves a selection: the drag is a ghost, and the pixels
+    /// are written once, when it is let go.
     pub(super) fn move_press(&mut self, press: &Press, sub: &SubTool, cx: &mut AppletContext<'_>) {
-        let Press {
-            pos,
-            p,
-            viewport,
-            size,
-            ..
-        } = *press;
+        let Press { p, .. } = *press;
         let Some(picture) = self.picture() else {
             return;
         };
@@ -36,24 +34,20 @@ impl SuePaint {
             MOVES_GRID => return self.grid_press(press, picture, cx),
             _ => {}
         }
-        let current = self.layer();
-        // Move the object at the clicked position: the layer painted there
-        // (Moved layers become selected: it becomes the current one).
+        // Move the object at the clicked position: the layer painted
+        // there becomes the current one, and it is what moves.
         let clicked = sub
             .move_clicked
             .then(|| self.layer_painted_at(&cx.world.arena, p, Exclude::default()))
             .flatten();
         if let Some(layer) = clicked
-            && sub.move_select
             && let Some(doc) = self.doc_mut()
         {
             doc.layer = Some(layer);
         }
-        let Some(target) = clicked.or(current) else {
-            return;
-        };
         // Move layers in the selected area: every layer painted inside
         // the selection moves whole, the topmost becoming current.
+        let mut whole = false;
         if sub.move_in_selection && clicked.is_none() {
             let bounds = self
                 .doc()
@@ -78,81 +72,30 @@ impl SuePaint {
                     doc.layer = Some(*first);
                     doc.picked = inside[1..].to_vec();
                 }
-                self.start_layer_move(picture, &inside, p, cx);
-                return;
+                whole = true;
             }
         }
-        // A selection on the current layer: only what is selected moves,
-        // and the selection with it.
-        let selected = self.doc().is_some_and(|doc| doc.selection.is_some());
-        if selected && Some(target) == self.layer() && !doc::is_folder(&cx.world.arena, target) {
-            self.start_transform_in(cx, crate::transform::Mode::ScaleRotate, false);
-            if self.transform.is_some() {
-                let Some(view) = self.doc().map(|doc| doc.view) else {
-                    return;
-                };
-                self.transform_press(pos, view, viewport, size);
-                if let Some(Gesture::Transform { handle, .. }) = self.gesture.as_mut() {
-                    *handle = crate::transform_ui::Handle::Move;
-                }
-                self.move_lift = true;
-            }
-            return;
-        }
-        // The layers picked with the one that moves go with it, each
-        // keeping its place beside the others, as one step.
-        let picked = self.picked_layers(&cx.world.arena);
-        let group = if picked.len() > 1 && picked.contains(&target) {
-            picked
+        // With a selection only what is selected is lifted (and the
+        // selection goes with it); with none, the whole layer is, as if
+        // the whole canvas were selected. The layers picked with the
+        // current one, and the layers of a current folder, go with it.
+        // Moving layers whole sets the selection aside while the pieces
+        // are lifted, and puts it back where it was.
+        let kept = if whole {
+            self.doc_mut().and_then(|doc| doc.selection.take())
         } else {
-            vec![target]
+            None
         };
-        let mut wanted = Vec::new();
-        for id in group {
-            let ids = if doc::is_folder(&cx.world.arena, id) {
-                doc::members(&cx.world.arena, picture, id)
-            } else {
-                vec![id]
-            };
-            for id in ids {
-                if !wanted.contains(&id) {
-                    wanted.push(id);
-                }
-            }
+        self.start_transform_in(cx, crate::transform_ui::Mode::ScaleRotate, false);
+        if let Some(selection) = kept
+            && let Some(doc) = self.doc_mut()
+        {
+            doc.selection = Some(selection);
         }
-        self.start_layer_move(picture, &wanted, p, cx);
-    }
-
-    /// A drag of the raster layers among `wanted` that can move begins
-    /// at `p`; when none can, says why.
-    fn start_layer_move(
-        &mut self,
-        picture: EntityId,
-        wanted: &[EntityId],
-        p: Pos2,
-        cx: &mut AppletContext<'_>,
-    ) {
-        let arena = &cx.world.arena;
-        let infos = doc::layers(arena, picture);
-        let movable: Vec<doc::LayerInfo> = infos
-            .into_iter()
-            .filter(|info| wanted.contains(&info.id))
-            .filter(|info| info.kind == LayerKind::Raster && !info.locked)
-            .collect();
-        if movable.is_empty() {
-            let name = doc::layers(arena, picture)
-                .into_iter()
-                .find(|info| wanted.first() == Some(&info.id))
-                .map(|info| info.name)
-                .unwrap_or_default();
-            cx.fail(tr!("cannot-be-moved", name = name));
-            return;
+        if self.transform.is_some() {
+            self.begin_drag(crate::transform_ui::Handle::Move, [p.x, p.y]);
+            self.move_lift = true;
         }
-        let layers = movable
-            .iter()
-            .map(|info| (info.id, info.style.offset, position(arena, info.id)))
-            .collect();
-        self.gesture = Some(Gesture::Move { layers, start: p });
     }
 
     /// The layers dragged to `pos`: both where they were and where they

@@ -16,15 +16,12 @@ sue-platform = { path = "crates/sue-platform" }
 sue-rice = { path = "crates/sue-rice" }
 sue-io = { path = "crates/sue-io" }
 sue-pkg = { path = "crates/sue-pkg" }
-sue-ai = { path = "crates/sue-ai" }
 sue-wm = { path = "crates/sue-wm" }
 sue-model = { path = "crates/sue-model" }
 sue-brush = { path = "crates/sue-brush" }
 sue-paint = { path = "crates/sue-paint" }
 sue-picture = { path = "crates/sue-picture" }
 sue-type = { path = "crates/sue-type" }
-sue-ve = { path = "crates/sue-ve" }
-sue-writer = { path = "crates/sue-writer" }
 sue-lang = { path = "crates/sue-lang" }
 
 ed25519-dalek = "3"
@@ -36,9 +33,6 @@ sha2 = "0.11"
 serde_json = "1"
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 
-# Local AI models (sue-ai): ONNX run on the processor, in pure Rust so
-# every platform builds it.
-tract-onnx = "0.23.9"
 # Its random numbers in the browser (sue-platform turns them on there).
 getrandom = { version = "0.4", features = ["wasm_js"] }
 
@@ -72,7 +66,6 @@ wayland-protocols = { version = "0.32", features = ["client", "staging", "unstab
 rustix = { version = "1.1", default-features = false, features = ["event", "std"] }
 zune-core = "0.5"
 zune-jpegxl = "0.5"
-bytemuck = "1"
 
 # Workstation shell: audio output, more codecs, native dialogs.
 audio_thread_priority = { version = "0.33", default-features = false }
@@ -163,11 +156,6 @@ opt-level = 3
 # Codecs, the GPU stack and the audio backend are far too slow unoptimized;
 # Sue's own crates stay at the default debug level for fast rebuilds.
 [profile.dev.package."*"]
-opt-level = 3
-
-# Hand tracking cuts and scales every camera picture before its models
-# run; unoptimized, that alone would halve the Hand Scanner's speed.
-[profile.dev.package.sue-ai]
 opt-level = 3
 
 # The picture engine's pixel loops and the blend math they call run for

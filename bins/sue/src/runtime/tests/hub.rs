@@ -20,7 +20,7 @@ fn a_click_on_a_hub_box_glides_its_studio_in_and_then_sleeps() {
         .iter()
         .map(|(id, _, _)| id.as_str())
         .collect();
-    assert_eq!(boxes, [sue_paint::ID, sue_writer::ID, sue_ve::ID]);
+    assert_eq!(boxes, [sue_paint::ID]);
     let (rect, _) = hub_box(&runtime, sue_paint::ID).expect("Sue Paint's box");
     let at = rect.left_top() + vec2(30.0, 30.0);
     let count = frames(&mut runtime, &ctx, vec2(1440.0, 900.0), start, click_at(at));
@@ -292,82 +292,6 @@ fn runs_that_do_not_remember_leave_no_trace() {
     runtime.save_project_to(&path).unwrap();
     runtime.shutdown();
     assert!(!runtime.engine.paths.data_dir.join("work").exists());
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn a_pinned_studio_opens_at_launch_and_the_pin_undoes() {
-    let (host, root) = temp_host("pin");
-    let ctx = egui::Context::default();
-    let size = vec2(1440.0, 900.0);
-    let start = Instant::now();
-    let mut runtime = Runtime::new(Engine::boot(&host).unwrap()).unwrap();
-    frames(&mut runtime, &ctx, size, start, |_| Vec::new());
-    assert!(runtime.shell.hub_open(), "nothing pinned: the Hub");
-    let pinned = |runtime: &Runtime| {
-        runtime
-            .engine
-            .world
-            .rice
-            .get_str(sue_wm::PIN_KEY)
-            .unwrap_or_default()
-            .to_owned()
-    };
-    // A click on Sue Writer's pin, at the top right of its card.
-    let (rect, pin) = hub_box(&runtime, sue_writer::ID).expect("Sue Writer's box");
-    assert!(
-        (pin.right() - rect.right()).abs() < 20.0 && (pin.top() - rect.top()).abs() < 20.0,
-        "the pin sits at the card's top right"
-    );
-    frames(&mut runtime, &ctx, size, start, click_at(pin.center()));
-    assert_eq!(pinned(&runtime), sue_writer::ID);
-    assert!(runtime.shell.hub_open(), "pinning does not open it");
-    // One undo step, like any other change.
-    frames(&mut runtime, &ctx, size, start, |frame| {
-        if frame == 1 {
-            vec![key(egui::Key::Z, egui::Modifiers::COMMAND)]
-        } else {
-            Vec::new()
-        }
-    });
-    assert_eq!(pinned(&runtime), "");
-    frames(&mut runtime, &ctx, size, start, |frame| {
-        if frame == 1 {
-            vec![key(egui::Key::Y, egui::Modifiers::COMMAND)]
-        } else {
-            Vec::new()
-        }
-    });
-    assert_eq!(pinned(&runtime), sue_writer::ID);
-    // One pin at a time: Sue Paint's pin takes it over.
-    let paint_pin = hub_box(&runtime, sue_paint::ID)
-        .expect("Sue Paint's box")
-        .1
-        .center();
-    frames(&mut runtime, &ctx, size, start, click_at(paint_pin));
-    assert_eq!(pinned(&runtime), sue_paint::ID);
-    frames(&mut runtime, &ctx, size, start, click_at(pin.center()));
-    assert_eq!(pinned(&runtime), sue_writer::ID);
-    // The rice file keeps it.
-    let rice = std::fs::read_to_string(runtime.engine.rice_path()).unwrap();
-    assert!(rice.contains("pinned = \"sue-writer\""), "{rice}");
-
-    // Started again, Sue opens straight into Sue Writer, already in place.
-    let mut again = Runtime::new(Engine::boot(&host).unwrap()).unwrap();
-    frame_with(&mut again, &ctx, start, Vec::new());
-    assert_eq!(
-        again.shell.page().map(AppletId::as_str),
-        Some(sue_writer::ID)
-    );
-    assert!(again.shell.reveal() > 0.999, "no trip through the Hub");
-    // Taking the pin away (Settings or the palette): the next start is
-    // on the Hub.
-    again.request(ShellRequest::Pin(None), &mut NoTextures, start);
-    frames(&mut again, &ctx, size, start, |_| Vec::new());
-    let third = Runtime::new(Engine::boot(&host).unwrap()).unwrap();
-    let mut third = third;
-    frame_with(&mut third, &ctx, start, Vec::new());
-    assert!(third.shell.hub_open());
     let _ = std::fs::remove_dir_all(&root);
 }
 

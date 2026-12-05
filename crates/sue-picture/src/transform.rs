@@ -555,35 +555,73 @@ pub fn place_with(
     for [x, y] in quad {
         (x0, y0, x1, y1) = (x0.min(*x), y0.min(*y), x1.max(*x), y1.max(*y));
     }
+    // Which side of the horizon the quad is on: pixels on the other side
+    // map backwards and must not draw.
+    let w_of = |x: f64, y: f64| back[6] * x + back[7] * y + back[8];
+    let mid = middle(quad);
+    let side = w_of(f64::from(mid[0]), f64::from(mid[1])).signum();
+    // One source pixel of margin, so the edge fades instead of cutting.
+    let (mu, mv) = (
+        1.0 / f64::from(size[0].max(1)),
+        1.0 / f64::from(size[1].max(1)),
+    );
     let clamp = |value: f32, top: u32| (value.max(0.0) as u32).min(top);
-    for y in clamp(y0.floor(), height)..clamp(y1.ceil() + 1.0, height) {
-        for x in clamp(x0.floor(), width)..clamp(x1.ceil() + 1.0, width) {
-            let [u, v] = apply(&back, [f64::from(x) + 0.5, f64::from(y) + 0.5]);
-            if !(-0.01..=1.01).contains(&u) || !(-0.01..=1.01).contains(&v) {
-                continue;
-            }
-            let source = interpolation.sample(
-                piece,
-                size[0],
-                size[1],
-                (u * f64::from(size[0])) as f32,
-                (v * f64::from(size[1])) as f32,
-            );
-            let a = f32::from(source[3]) / 255.0;
-            if a <= 0.0 {
-                continue;
-            }
-            let at = ((y * width + x) * 4) as usize;
-            let under = f32::from(out[at + 3]) / 255.0;
-            let alpha = a + under * (1.0 - a);
-            for channel in 0..3 {
-                let mixed = f32::from(source[channel]) * a
-                    + f32::from(out[at + channel]) * under * (1.0 - a);
-                out[at + channel] = (mixed / alpha).round().clamp(0.0, 255.0) as u8;
-            }
-            out[at + 3] = (alpha * 255.0).round() as u8;
-        }
+    let (ys, ye) = (clamp(y0.floor(), height), clamp(y1.ceil() + 1.0, height));
+    let (xs, xe) = (clamp(x0.floor(), width), clamp(x1.ceil() + 1.0, width));
+    if ys >= ye || xs >= xe {
+        return out;
     }
+    let row_bytes = width as usize * 4;
+    let rows = (ye - ys) as usize;
+    // One band of rows per thread: every pixel reads only the piece.
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(rows.div_ceil(16))
+        .max(1);
+    let per = rows.div_ceil(threads);
+    let paint = |first: u32, band: &mut [u8]| {
+        for (dy, row) in band.chunks_mut(row_bytes).enumerate() {
+            let y = first + dy as u32;
+            for x in xs..xe {
+                let (px, py) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+                if w_of(px, py) * side <= 0.0 {
+                    continue;
+                }
+                let [u, v] = apply(&back, [px, py]);
+                if !(-mu..=1.0 + mu).contains(&u) || !(-mv..=1.0 + mv).contains(&v) {
+                    continue;
+                }
+                let source = interpolation.sample(
+                    piece,
+                    size[0],
+                    size[1],
+                    (u * f64::from(size[0])) as f32,
+                    (v * f64::from(size[1])) as f32,
+                );
+                let a = f32::from(source[3]) / 255.0;
+                if a <= 0.0 {
+                    continue;
+                }
+                let at = x as usize * 4;
+                let under = f32::from(row[at + 3]) / 255.0;
+                let alpha = a + under * (1.0 - a);
+                for channel in 0..3 {
+                    let mixed = f32::from(source[channel]) * a
+                        + f32::from(row[at + channel]) * under * (1.0 - a);
+                    row[at + channel] = (mixed / alpha).round().clamp(0.0, 255.0) as u8;
+                }
+                row[at + 3] = (alpha * 255.0).round() as u8;
+            }
+        }
+    };
+    let band = &mut out[ys as usize * row_bytes..ye as usize * row_bytes];
+    std::thread::scope(|scope| {
+        for (n, chunk) in band.chunks_mut(per * row_bytes).enumerate() {
+            let first = ys + (n * per) as u32;
+            let paint = &paint;
+            scope.spawn(move || paint(first, chunk));
+        }
+    });
     out
 }
 
@@ -694,6 +732,19 @@ mod tests {
         // Perspective: the corner and the one across its edge mirror.
         let perspective = drag_corner(&BOX, Mode::Perspective, 0, [2.0, 0.0], pivot, false);
         assert!(near(perspective[0], [2.0, 0.0]) && near(perspective[1], [8.0, 0.0]));
+    }
+
+    #[test]
+    fn a_turned_piece_keeps_its_edge_and_stays_inside_its_quad() {
+        let (width, height) = (24, 24);
+        let piece = vec![255_u8; 6 * 6 * 4];
+        let rest = vec![0_u8; (width * height * 4) as usize];
+        let quad = rotated([12.0, 12.0], 6.0, 6.0, [2.0, 2.0], 0.5);
+        let out = place(&rest, width, height, &piece, [6, 6], &quad);
+        let alpha = |x: u32, y: u32| out[((y * width + x) * 4 + 3) as usize];
+        assert_eq!(alpha(12, 12), 255);
+        assert_eq!(alpha(0, 0), 0);
+        assert_eq!(alpha(23, 0), 0);
     }
 
     #[test]

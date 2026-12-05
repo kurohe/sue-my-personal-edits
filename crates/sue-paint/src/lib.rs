@@ -62,7 +62,6 @@ mod pages;
 mod panels;
 mod phone;
 mod prefs;
-mod scan;
 pub mod simple;
 mod studio;
 pub mod studio_mode;
@@ -75,14 +74,13 @@ pub mod view;
 pub use sue_picture::{
     anim, blend, brush, camera, color, colorize, composite, correct, decoration, doc, effects,
     figure, fill, filters, gradient, gradient_map, hand_scan, manga, model3d, print, proof, psd_io,
-    quick, rulers, select, story, templates, three, timelapse, tools, transform, vector, warp,
+    quick, rulers, select, story, templates, three, timelapse, tools, vector, warp,
 };
 // Private in Sue Paint before the move, so private here still.
 use sue_picture::{comps, smart};
 
 pub use bar_items::bar_button_rect;
 pub use commands::registry;
-pub use dialogs::hand_scanner;
 pub use launchers::shown_buttons;
 pub use menus::menus;
 pub use studio::{

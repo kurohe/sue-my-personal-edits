@@ -21,4 +21,3 @@ keys.undo	Ctrl+Z or Alt+Backspace
 sue_paint_keys.file_save_as	Ctrl+Shift+S
 sue_paint_keys.view_fit	Ctrl+0 or F
 sue_paint_keys.tool_pen	P or N
-sue_writer_keys.format_bold	Ctrl+B or Ctrl+Shift+B

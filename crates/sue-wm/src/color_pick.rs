@@ -1,14 +1,18 @@
 //! The color wheel every color control shares: a hue ring around a
 //! saturation and value square or a lightness and saturation triangle, an
-//! opacity bar, and a swatch button that opens it, so a color is picked by
-//! eye and never typed as a hex code.
+//! opacity bar, a hex code field, and a popup that holds them, opened by a
+//! swatch button ([`color_button`]) or at any place a caller names
+//! ([`color_popup_at`]). The popup knows nothing about what the color is
+//! for: it edits the bytes it is given and says when it closed.
 
 use egui::{
     Color32, Id, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
 use crate::Theme;
-use crate::ui::{Density, Elevation, Layer, Radius, Space, TextRole, focus_ring, motion};
+use crate::ui::{
+    Density, Elevation, Layer, Radius, Space, TextRole, focus_ring, motion, text_field,
+};
 
 /// What a color control did this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -35,8 +39,8 @@ impl ColorPick {
     }
 }
 
-/// What lies inside the color wheel's hue ring. A button at the wheel's
-/// bottom right switches between the two, and every wheel in Sue follows.
+/// What the color wheel shows. A button at the wheel's bottom right goes
+/// on to the next, and every wheel in Sue follows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum WheelShape {
     /// Saturation across and value up a square: the HSV color space.
@@ -45,15 +49,20 @@ pub enum WheelShape {
     /// A triangle between the hue, white and black: lightness from black
     /// to white along one side, saturation toward the hue (HLS).
     Triangle,
+    /// No ring: the saturation and value square with the hue in a bar
+    /// along its bottom (HSV again).
+    Band,
 }
 
 impl WheelShape {
-    /// The shape the button switches to.
+    /// The shape the button switches to: the square, the triangle, the
+    /// square with a hue band, and round again.
     #[must_use]
     pub const fn other(self) -> Self {
         match self {
             Self::Square => Self::Triangle,
-            Self::Triangle => Self::Square,
+            Self::Triangle => Self::Band,
+            Self::Band => Self::Square,
         }
     }
 }
@@ -382,6 +391,76 @@ impl Triangle {
     }
 }
 
+/// Where the square, the hue bar and the shape button lie in the
+/// [`WheelShape::Band`] layout of a wheel's area: the saturation and
+/// value rectangle filling the area's width and all of its height but the
+/// row under it, which holds the bar and, at its right end, the button.
+struct Band {
+    square: Rect,
+    bar: Rect,
+    button: Rect,
+    /// The whole row, which a press for the hue may begin anywhere in.
+    row: Rect,
+}
+
+impl Band {
+    fn of(area: Rect) -> Self {
+        let short = area.width().min(area.height());
+        let row = (short * 0.09).clamp(16.0, 28.0);
+        let gap = row * 0.6;
+        let square = Rect::from_min_size(
+            area.min,
+            vec2(area.width(), (area.height() - row - gap).max(1.0)),
+        );
+        let top = square.bottom() + gap;
+        let button = Rect::from_min_size(pos2(square.right() - row, top), Vec2::splat(row));
+        let thickness = row * 0.55;
+        let middle = top + row / 2.0;
+        let bar = Rect::from_min_max(
+            pos2(square.left() + row / 2.0, middle - thickness / 2.0),
+            pos2(
+                button.left() - gap * 0.6 - row / 2.0,
+                middle + thickness / 2.0,
+            ),
+        );
+        let row = Rect::from_min_max(
+            pos2(square.left(), top),
+            pos2(button.left() - gap * 0.6, top + row),
+        );
+        Self {
+            square,
+            bar,
+            button,
+            row,
+        }
+    }
+
+    /// The hue (0 to 360) under the pointer's `x`, held to the bar.
+    fn hue_at(&self, x: f32) -> f32 {
+        ((x - self.bar.left()) / self.bar.width()).clamp(0.0, 1.0) * 360.0
+    }
+}
+
+/// The hue bar: every hue left to right, red at both ends.
+fn hue_bar_mesh(bar: Rect) -> Mesh {
+    let mut mesh = Mesh::default();
+    // The hues are straight lines between the six primaries and
+    // secondaries, so six cells show them exactly.
+    for step in 0..=6u32 {
+        let t = step as f32 / 6.0;
+        let x = bar.left() + t * bar.width();
+        let color = shade(t * 360.0, 1.0, 1.0);
+        mesh.colored_vertex(pos2(x, bar.top()), color);
+        mesh.colored_vertex(pos2(x, bar.bottom()), color);
+        if step > 0 {
+            let low = (step - 1) * 2;
+            mesh.add_triangle(low, low + 1, low + 2);
+            mesh.add_triangle(low + 1, low + 3, low + 2);
+        }
+    }
+    mesh
+}
+
 /// The side of the shape button of a wheel `side` points across, or
 /// `None` when the wheel's corner is too small to hold one.
 fn shape_button_side(ui: &Ui, side: f32) -> Option<f32> {
@@ -394,13 +473,14 @@ fn shape_button_side(ui: &Ui, side: f32) -> Option<f32> {
 
 /// The button at the wheel's bottom right that switches its shape. Its
 /// picture is the shape it switches to.
-fn shape_button(ui: &mut Ui, area: Rect, id: Id, shape: WheelShape) -> Option<Response> {
-    let side = shape_button_side(ui, area.width())?;
-    let rect = Rect::from_min_max(area.max - Vec2::splat(side), area.max);
+fn shape_button(ui: &mut Ui, rect: Option<Rect>, id: Id, shape: WheelShape) -> Option<Response> {
+    let rect = rect?;
+    let side = rect.width();
     let response = ui.interact(rect, id.with("shape-button"), Sense::click());
-    let label = match shape {
-        WheelShape::Square => tr!("color-wheel-show-triangle"),
-        WheelShape::Triangle => tr!("color-wheel-show-square"),
+    let label = match shape.other() {
+        WheelShape::Triangle => tr!("color-wheel-show-triangle"),
+        WheelShape::Square => tr!("color-wheel-show-square"),
+        WheelShape::Band => tr!("color-wheel-show-band"),
     };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
     // The fill, text and focus colors egui's own widgets have, which
@@ -445,6 +525,19 @@ fn shape_button(ui: &mut Ui, area: Rect, id: Id, shape: WheelShape) -> Option<Re
                 .collect();
             painter.add(Shape::closed_line(corners, stroke));
         }
+        WheelShape::Band => {
+            let half = icon * 0.4;
+            painter.rect_stroke(
+                Rect::from_min_max(c + vec2(-half, -half * 1.15), c + vec2(half, half * 0.35)),
+                1.0,
+                stroke,
+                StrokeKind::Middle,
+            );
+            painter.line_segment(
+                [c + vec2(-half, half * 0.95), c + vec2(half, half * 0.95)],
+                stroke,
+            );
+        }
     }
     if crate::ui::focus_visible(ui.ctx()) && response.has_focus() {
         painter.rect_stroke(rect, corner, visuals.active.bg_stroke, StrokeKind::Outside);
@@ -458,9 +551,16 @@ fn shape_button(ui: &mut Ui, area: Rect, id: Id, shape: WheelShape) -> Option<Re
 /// every wheel. The hue of a gray is remembered under `id`, so dragging
 /// into gray and back keeps it.
 pub fn color_wheel(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], side: f32) -> ColorPick {
-    let (area, response) = ui.allocate_exact_size(vec2(side, side), Sense::click_and_drag());
+    color_wheel_sized(ui, id, rgba, Vec2::splat(side))
+}
+
+/// [`color_wheel`] in an area of `size`. The ring shapes stay round, as
+/// large as fit in the middle of it; the band layout
+/// ([`WheelShape::Band`]) stretches to fill all of it.
+pub fn color_wheel_sized(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], size: Vec2) -> ColorPick {
+    let (area, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let center = area.center();
-    let outer = side / 2.0;
+    let outer = size.x.min(size.y) / 2.0;
     let inner = outer * 0.84;
     let hue_id = id.with("hue");
     let shape = wheel_shape(ui.ctx());
@@ -477,12 +577,18 @@ pub fn color_wheel(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], side: f32) -> ColorP
         hsv[0] = hue;
     }
 
-    ui.painter()
-        .add(Shape::mesh(ring_mesh(center, inner, outer)));
-    let square = Rect::from_center_size(center, Vec2::splat(inner * 0.7 * 2.0));
+    let band = Band::of(area);
+    if shape != WheelShape::Band {
+        ui.painter()
+            .add(Shape::mesh(ring_mesh(center, inner, outer)));
+    }
+    let square = match shape {
+        WheelShape::Band => band.square,
+        _ => Rect::from_center_size(center, Vec2::splat(inner * 0.7 * 2.0)),
+    };
     let triangle = Triangle::new(center, inner * 0.94, hsv[0]);
     let mark = match shape {
-        WheelShape::Square => {
+        WheelShape::Square | WheelShape::Band => {
             ui.painter().add(Shape::mesh(square_mesh(square, hsv[0])));
             pos2(
                 square.left() + hsv[1] * square.width(),
@@ -497,8 +603,21 @@ pub fn color_wheel(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], side: f32) -> ColorP
 
     // Markers, white over black so they show on any color.
     let angle = hsv[0].to_radians();
-    let ring_mark = center + vec2(angle.cos(), angle.sin()) * (inner + outer) / 2.0;
-    let radius = (outer - inner) / 2.0;
+    let (ring_mark, radius) = if shape == WheelShape::Band {
+        ui.painter().add(Shape::mesh(hue_bar_mesh(band.bar)));
+        (
+            pos2(
+                band.bar.left() + hsv[0] / 360.0 * band.bar.width(),
+                band.bar.center().y,
+            ),
+            band.row.height() / 2.0 - 1.0,
+        )
+    } else {
+        (
+            center + vec2(angle.cos(), angle.sin()) * (inner + outer) / 2.0,
+            (outer - inner) / 2.0,
+        )
+    };
     ui.painter()
         .circle_stroke(ring_mark, radius, Stroke::new(1.5, Color32::WHITE));
     ui.painter()
@@ -514,7 +633,12 @@ pub fn color_wheel(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], side: f32) -> ColorP
     // must not turn the hue either.
     // egui forgets where the press began on the frame it ends, so it is
     // remembered for the frame the drag stops.
-    let button = shape_button(ui, area, id, shape);
+    let button_rect = match shape {
+        WheelShape::Band => Some(band.button),
+        _ => shape_button_side(ui, area.width())
+            .map(|side| Rect::from_min_max(area.max - Vec2::splat(side), area.max)),
+    };
+    let button = shape_button(ui, button_rect, id, shape);
     let held_id = id.with("press-on-shape-button");
     let on_button = match ui.input(|input| input.pointer.press_origin()) {
         Some(origin) => {
@@ -554,12 +678,25 @@ pub fn color_wheel(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], side: f32) -> ColorP
         // The ring begins at its own inner edge: a press on the square's
         // corner or just past the triangle's tip, both close to it,
         // stays with the shape instead of turning the hue.
-        if (press - center).length() >= inner {
-            let offset = pointer - center;
-            next[0] = offset.y.atan2(offset.x).to_degrees().rem_euclid(360.0);
+        // With the band, the hue is the bar's row, the saturation and
+        // value the square, and a press anywhere else picks nothing.
+        let hue_press = match shape {
+            WheelShape::Band => band.row.contains(press),
+            _ => (press - center).length() >= inner,
+        };
+        if hue_press {
+            next[0] = match shape {
+                WheelShape::Band => band.hue_at(pointer.x),
+                _ => {
+                    let offset = pointer - center;
+                    offset.y.atan2(offset.x).to_degrees().rem_euclid(360.0)
+                }
+            };
+        } else if shape == WheelShape::Band && !band.square.contains(press) {
+            return pick;
         } else {
             match shape {
-                WheelShape::Square => {
+                WheelShape::Square | WheelShape::Band => {
                     next[1] = ((pointer.x - square.left()) / square.width()).clamp(0.0, 1.0);
                     next[2] = 1.0 - ((pointer.y - square.top()) / square.height()).clamp(0.0, 1.0);
                 }
@@ -648,8 +785,8 @@ pub fn swatch(ui: &mut Ui, rect: Rect, rgba: [u8; 4], theme: &Theme) {
     swatch_with(ui, rect, rgba, theme.radius(Radius::Xs), theme.hairline());
 }
 
-/// A swatch button that opens the color wheel (and the opacity bar when
-/// `alpha`) in a popup next to it, with the color's numbers underneath.
+/// A swatch button that opens the color popup ([`color_popup_at`]) next
+/// to it, with the opacity bar when `alpha`.
 /// It is as tall as the other controls of its row, so it never makes a
 /// toolbar or a settings row taller (a touch layout makes the whole row
 /// taller, not one swatch), and twice as wide.
@@ -677,77 +814,200 @@ pub fn color_button(
         .on_hover_text(label);
     let id = ui.scope_id().with(id_salt);
     let open_id = id.with("open");
-    let size_id = id.with("size");
     let mut open = ui
         .data(|data| data.get_temp::<bool>(open_id))
         .unwrap_or(false);
     if response.clicked() {
         open = !open;
     }
-    let mut pick = ColorPick::default();
-    // The popup fades in when it opens and out when it closes.
-    let shown = motion::fade(ui.ctx(), id.with("fade"), open);
-    if shown > 0.0 {
-        // Below the swatch, right-aligned to it, flipped above when the
-        // window has no room; over the window it was opened from.
-        let gap = theme.space(Space::S3);
-        let margin = theme.space(Space::S2);
-        let screen = ui.ctx().content_rect();
-        let size = ui
-            .data(|data| data.get_temp::<Vec2>(size_id))
-            .unwrap_or(vec2(200.0, 290.0));
-        let mut at = pos2(rect.right() - size.x, rect.bottom() + gap);
-        if at.y + size.y > screen.bottom() - margin {
-            at.y = (rect.top() - gap - size.y).max(screen.top() + margin);
-        }
-        at.x = at.x.clamp(
-            screen.left() + margin,
-            (screen.right() - size.x - margin).max(margin),
-        );
-        let popup = egui::Area::new(id.with("popup"))
-            .order(Layer::Popover.order())
-            .fixed_pos(at)
-            .fade_in(false)
-            .interactable(open)
-            .show(ui.ctx(), |ui| {
-                ui.set_opacity(shown);
-                crate::widgets::window_frame(theme)
-                    .shadow(theme.elevation(Elevation::Floating))
-                    .inner_margin(egui::Margin::same(
-                        theme.card_padding().clamp(0.0, 127.0) as i8
-                    ))
-                    .show(ui, |ui| color_popup(ui, id, rgba, alpha, theme))
-                    .inner
-            });
-        if open {
-            pick = popup.inner;
-            let inside = popup.response.rect;
-            ui.data_mut(|data| data.insert_temp(size_id, inside.size()));
-            // A press anywhere else, or Esc, closes it.
-            let outside = ui.input(|input| {
-                input.pointer.any_pressed()
-                    && input
-                        .pointer
-                        .interact_pos()
-                        .is_some_and(|point| !inside.contains(point) && !rect.contains(point))
-            });
-            let escape =
-                ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-            if outside || escape {
-                open = false;
-            }
-        }
+    let popup = color_popup_at(ui.ctx(), id, rect, open, rgba, alpha, theme);
+    if popup.closed.is_some() {
+        open = false;
     }
     ui.data_mut(|data| data.insert_temp(open_id, open));
-    pick
+    popup.pick
+}
+
+/// How a color popup was closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PopupClose {
+    /// A press outside it, or Enter in its hex field: keep the color.
+    Done,
+    /// Esc: a caller that has not applied the color yet leaves it.
+    Cancelled,
+}
+
+/// What a color popup did this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ColorPopup {
+    /// What was picked.
+    pub pick: ColorPick,
+    /// Set on the frame the popup is closed; the caller then passes
+    /// `open` as `false`.
+    pub closed: Option<PopupClose>,
+}
+
+/// The color popup beside `anchor`: the wheel (and the opacity bar when
+/// `alpha`), the color's numbers, its hex code to read or type, and a row
+/// of grays, editing `rgba` in place. Call it every frame; it fades in
+/// while `open` and out after. `id` names this popup's state.
+pub fn color_popup_at(
+    ctx: &egui::Context,
+    id: Id,
+    anchor: Rect,
+    open: bool,
+    rgba: &mut [u8; 4],
+    alpha: bool,
+    theme: &Theme,
+) -> ColorPopup {
+    let mut out = ColorPopup::default();
+    let size_id = id.with("size");
+    // The popup fades in when it opens and out when it closes.
+    let shown = motion::fade(ctx, id.with("fade"), open);
+    if shown <= 0.0 {
+        return out;
+    }
+    // Below the anchor, right-aligned to it, flipped above when the
+    // window has no room; over the window it was opened from.
+    let gap = theme.space(Space::S3);
+    let margin = theme.space(Space::S2);
+    let screen = ctx.content_rect();
+    let size = ctx
+        .data(|data| data.get_temp::<Vec2>(size_id))
+        .unwrap_or(vec2(200.0, 330.0));
+    let mut at = pos2(anchor.right() - size.x, anchor.bottom() + gap);
+    if at.y + size.y > screen.bottom() - margin {
+        at.y = (anchor.top() - gap - size.y).max(screen.top() + margin);
+    }
+    at.x = at.x.clamp(
+        screen.left() + margin,
+        (screen.right() - size.x - margin).max(margin),
+    );
+    let popup = egui::Area::new(id.with("popup"))
+        .order(Layer::Popover.order())
+        .fixed_pos(at)
+        .fade_in(false)
+        .interactable(open)
+        .show(ctx, |ui| {
+            ui.set_opacity(shown);
+            crate::widgets::window_frame(theme)
+                .shadow(theme.elevation(Elevation::Floating))
+                .inner_margin(egui::Margin::same(
+                    theme.card_padding().clamp(0.0, 127.0) as i8
+                ))
+                .show(ui, |ui| color_popup(ui, id, rgba, alpha, theme))
+                .inner
+        });
+    if !open {
+        return out;
+    }
+    let (pick, entered) = popup.inner;
+    out.pick = pick;
+    let inside = popup.response.rect;
+    ctx.data_mut(|data| data.insert_temp(size_id, inside.size()));
+    // A press anywhere else closes it, and so does Esc.
+    let outside = ctx.input(|input| {
+        input.pointer.any_pressed()
+            && input
+                .pointer
+                .interact_pos()
+                .is_some_and(|point| !inside.contains(point) && !anchor.contains(point))
+    });
+    if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        out.closed = Some(PopupClose::Cancelled);
+    } else if outside || entered {
+        out.closed = Some(PopupClose::Done);
+    }
+    if let Some(closed) = out.closed {
+        // A short code still being typed counts when the popup is closed
+        // to keep the color.
+        let draft = ctx.data_mut(|data| data.remove_temp::<String>(hex_draft_id(id)));
+        if closed == PopupClose::Done
+            && let Some(next) = draft.and_then(|text| parse_code(&text, rgba[3], alpha))
+            && next != *rgba
+        {
+            *rgba = next;
+            out.pick.changed = true;
+        }
+    }
+    out
+}
+
+/// Where the popup keeps a hex code while it is being typed.
+fn hex_draft_id(id: Id) -> Id {
+    id.with("hex-draft")
+}
+
+/// The color's hex code: `#rrggbb`, or `#rrggbbaa` for a translucent
+/// color where opacity is edited.
+fn code_of([r, g, b, a]: [u8; 4], alpha: bool) -> String {
+    sue_rice::Rgba::new(r, g, b, if alpha { a } else { u8::MAX }).to_hex()
+}
+
+/// Reads `rgb` or `rrggbb`, with or without `#`; `rgba` and `rrggbbaa`
+/// too where opacity is edited. A code with no opacity keeps `opacity`.
+fn parse_code(text: &str, opacity: u8, alpha: bool) -> Option<[u8; 4]> {
+    let digits = text.trim().trim_start_matches('#');
+    let color = sue_rice::Rgba::parse_hex(&format!("#{digits}"))?;
+    let has_opacity = matches!(digits.len(), 4 | 8);
+    if has_opacity && !alpha {
+        return None;
+    }
+    let a = if has_opacity { color.a } else { opacity };
+    Some([color.r, color.g, color.b, a])
+}
+
+/// The popup's hex code field. A full code applies as it is typed or
+/// pasted, a short one when typing ends. Also answers whether Enter
+/// ended the typing.
+fn hex_field(
+    ui: &mut Ui,
+    id: Id,
+    rgba: &mut [u8; 4],
+    alpha: bool,
+    theme: &Theme,
+) -> (ColorPick, bool) {
+    let draft_id = hex_draft_id(id);
+    let mut text = ui
+        .data(|data| data.get_temp::<String>(draft_id))
+        .unwrap_or_else(|| code_of(*rgba, alpha));
+    let label = tr!("color-hex-code");
+    let field = text_field("sue-color-hex", &mut text)
+        .label(&label)
+        .width(POPUP_WHEEL)
+        .show(ui, theme);
+    let full = matches!(text.trim().trim_start_matches('#').len(), 6 | 8);
+    let mut pick = ColorPick::default();
+    if ((field.changed() && full) || field.lost_focus())
+        && let Some(next) = parse_code(&text, rgba[3], alpha)
+        && next != *rgba
+    {
+        *rgba = next;
+        pick.changed = true;
+    }
+    let entered = field.lost_focus()
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+    if field.has_focus() {
+        ui.data_mut(|data| data.insert_temp(draft_id, text));
+    } else {
+        ui.data_mut(|data| data.remove_temp::<String>(draft_id));
+    }
+    (pick, entered)
 }
 
 /// How wide the wheel in the color button's popup is.
 const POPUP_WHEEL: f32 = 180.0;
 
-/// What the color button's popup holds: the wheel, the opacity bar, the
-/// numbers and a row of grays.
-fn color_popup(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], alpha: bool, theme: &Theme) -> ColorPick {
+/// What the color popup holds: the wheel, the opacity bar, the numbers,
+/// the hex code and a row of grays. Also answers whether Enter ended the
+/// typing of a code.
+fn color_popup(
+    ui: &mut Ui,
+    id: Id,
+    rgba: &mut [u8; 4],
+    alpha: bool,
+    theme: &Theme,
+) -> (ColorPick, bool) {
     let mut pick = ColorPick::default();
     ui.spacing_mut().item_spacing = Vec2::splat(theme.space(Space::S3));
     pick = pick.merge(color_wheel(ui, id, rgba, POPUP_WHEEL));
@@ -757,7 +1017,7 @@ fn color_popup(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], alpha: bool, theme: &The
     // The numbers of the color space the wheel shows.
     let percent = |share: f32| share * 100.0;
     let numbers = match wheel_shape(ui.ctx()) {
-        WheelShape::Square => {
+        WheelShape::Square | WheelShape::Band => {
             let [h, s, v] = hsv_of([rgba[0], rgba[1], rgba[2]]);
             format!("H {h:.0}  S {:.0}  V {:.0}", percent(s), percent(v))
         }
@@ -776,6 +1036,8 @@ fn color_popup(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], alpha: bool, theme: &The
             .font(theme.text_font(TextRole::Caption))
             .color(theme.text_muted()),
     );
+    let (typed, entered) = hex_field(ui, id, rgba, alpha, theme);
+    pick = pick.merge(typed);
     // A row of grays for Sue's monochrome look, as wide as the wheel.
     const GRAYS: [u8; 9] = [0, 32, 64, 96, 128, 160, 192, 224, 255];
     let gap = theme.space(Space::S1);
@@ -802,7 +1064,7 @@ fn color_popup(ui: &mut Ui, id: Id, rgba: &mut [u8; 4], alpha: bool, theme: &The
             }
         }
     });
-    pick
+    (pick, entered)
 }
 
 #[cfg(test)]
@@ -823,6 +1085,23 @@ mod tests {
         }
         assert_eq!(hsv_of([255, 0, 0]), [0.0, 1.0, 1.0]);
         assert_eq!(rgb_of([120.0, 1.0, 1.0]), [0, 255, 0]);
+    }
+
+    #[test]
+    fn hex_codes_are_read_with_or_without_the_hash() {
+        assert_eq!(parse_code("#3a7bd5", 255, false), Some([58, 123, 213, 255]));
+        assert_eq!(parse_code(" 3A7BD5 ", 9, false), Some([58, 123, 213, 9]));
+        assert_eq!(parse_code("#f80", 255, false), Some([255, 136, 0, 255]));
+        assert_eq!(
+            parse_code("#3a7bd580", 255, true),
+            Some([58, 123, 213, 128])
+        );
+        assert_eq!(parse_code("#3a7bd580", 255, false), None, "no opacity here");
+        for bad in ["", "#", "#12", "#12345", "#tet453", "#3a7bd5ff0"] {
+            assert_eq!(parse_code(bad, 255, true), None, "{bad:?}");
+        }
+        assert_eq!(code_of([58, 123, 213, 128], true), "#3a7bd580");
+        assert_eq!(code_of([58, 123, 213, 128], false), "#3a7bd5");
     }
 
     #[test]
@@ -1055,8 +1334,50 @@ mod tests {
         assert!(!picks.iter().any(|pick| pick.changed), "the press picked");
         assert_eq!(rgba, [200, 40, 40, 255]);
         let picks = wheel_frames(&ctx, &mut rgba, click_at(corner));
+        assert_eq!(wheel_shape(&ctx), WheelShape::Band);
+        assert!(picks.iter().any(|pick| pick.reshaped));
+        // The band layout keeps its button at the end of the hue bar's
+        // row, and from there the wheel goes round to the square.
+        let band = Band::of(Rect::from_min_size(Pos2::ZERO, vec2(200.0, 200.0)));
+        let picks = wheel_frames(&ctx, &mut rgba, click_at(band.button.center()));
         assert_eq!(wheel_shape(&ctx), WheelShape::Square);
         assert!(picks.iter().any(|pick| pick.reshaped));
+        assert!(!picks.iter().any(|pick| pick.changed), "the press picked");
+    }
+
+    /// The hue bar of the band layout turns the hue and the square above
+    /// it sets saturation and value, keeping the hue.
+    #[test]
+    fn the_band_picks_hue_below_and_saturation_and_value_above() {
+        let ctx = egui::Context::default();
+        set_wheel_shape(&ctx, WheelShape::Band);
+        let band = Band::of(Rect::from_min_size(Pos2::ZERO, vec2(200.0, 200.0)));
+        // A third of the way along the bar: green, hue 120.
+        let mut rgba = [200, 40, 40, 255];
+        let at = pos2(
+            band.bar.left() + band.bar.width() / 3.0,
+            band.bar.center().y,
+        );
+        wheel_frames(&ctx, &mut rgba, click_at(at));
+        let [h, s, v] = hsv_of([rgba[0], rgba[1], rgba[2]]);
+        assert!((h - 120.0).abs() < 2.0, "hue {h}");
+        assert!(s > 0.7 && v > 0.7, "the hue bar moved s {s} v {v}");
+        // The square's top left: no saturation, full value, the hue kept.
+        wheel_frames(
+            &ctx,
+            &mut rgba,
+            click_at(band.square.left_top() + vec2(0.5, 0.5)),
+        );
+        let [_, s, v] = hsv_of([rgba[0], rgba[1], rgba[2]]);
+        assert!(s < 0.02 && v > 0.98, "s {s} v {v}");
+        // Beside the layout, nothing is picked.
+        let before = rgba;
+        wheel_frames(
+            &ctx,
+            &mut rgba,
+            click_at(pos2(100.0, band.square.bottom() + 1.0)),
+        );
+        assert_eq!(rgba, before);
     }
 
     /// A press on the shape button that slips into a drag picks nothing:

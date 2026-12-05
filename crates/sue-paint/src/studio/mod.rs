@@ -106,8 +106,6 @@ pub(crate) struct Doc {
     pub snap_ruler: bool,
     /// The rulers show, and strokes follow them (Show Ruler).
     pub show_rulers: bool,
-    /// Drawing edits the current layer's mask, not its pixels.
-    pub mask_edit: bool,
     /// The Quick Mask layer while Quick Mask is on.
     pub quick_mask: Option<EntityId>,
     /// Layers picked with the current one (Ctrl+click), for Merge
@@ -134,7 +132,6 @@ impl Doc {
             ruler_on: true,
             snap_ruler: true,
             show_rulers: true,
-            mask_edit: false,
             quick_mask: None,
             picked: Vec::new(),
             selection: None,
@@ -300,7 +297,7 @@ pub(crate) enum Gesture {
     Transform {
         handle: crate::transform_ui::Handle,
         start: [f32; 2],
-        quad: crate::transform::Quad,
+        quad: crate::transform_ui::Quad,
         center: [f32; 2],
         scale: [f32; 2],
         angle: f32,
@@ -346,7 +343,7 @@ pub(crate) enum Gesture {
         layers: Vec<(EntityId, crate::anim::Place, Option<Value>)>,
         start: Pos2,
         grip: crate::transform_ui::FrameGrip,
-        quad: crate::transform::Quad,
+        quad: crate::transform_ui::Quad,
     },
     /// The Object tool on a layer whose keyframes are on: where the drag
     /// began (picture pixels), how the layer stood, the handle of its box
@@ -357,11 +354,14 @@ pub(crate) enum Gesture {
         start: [f32; 2],
         base: crate::anim::motion::Pose,
         grip: crate::transform_ui::FrameGrip,
-        quad: crate::transform::Quad,
+        quad: crate::transform_ui::Quad,
         preview: Option<Box<crate::doc::Edit>>,
     },
     /// Moving layers (one, or a folder's): each layer, where it was and
     /// its position properties before.
+    // The Move tool lifts into the transform box now, so nothing builds
+    // this; the handlers in `canvas/tools/move.rs` are left for now.
+    #[allow(dead_code)]
     Move {
         layers: Vec<(EntityId, [i64; 2], [Option<Value>; 2])>,
         start: Pos2,
@@ -629,6 +629,8 @@ pub struct SuePaint {
     pub(crate) palette_keys: (Option<u64>, Vec<(String, String)>),
     pub(crate) menubar: MenuBar,
     pub(crate) dialog: Option<Dialog>,
+    /// The color popup, while it is open.
+    pub(crate) color_picking: Option<crate::dialogs::ColorPicking>,
     pub(crate) gesture: Option<Gesture>,
     /// Puppet warp, while it is on.
     pub(crate) warp: Option<WarpSession>,
@@ -740,10 +742,8 @@ pub struct SuePaint {
     /// kept pictures, sets and filters).
     pub(crate) extras: crate::extras::Extras,
     /// Photos being read by the Pose and Hand Scanners.
-    pub(crate) scans: crate::scan::Scans,
     /// The Hand Scanner while its dialog is open: its camera, tracker
     /// and the pose to go back to.
-    pub(crate) hand_scan: Option<Box<crate::dialogs::hand_scanner::HandScan>>,
     /// The kinds of material, registered at start.
     pub(crate) material_kinds: crate::materials::MaterialKinds,
     /// The Hub's Materials place (drawn by `hub_ui`), and the old cache
@@ -1038,6 +1038,7 @@ impl Default for SuePaint {
             palette_keys: (None, Vec::new()),
             menubar: MenuBar::new(),
             dialog: None,
+            color_picking: None,
             gesture: None,
             warp: None,
             vanishing_line: None,
@@ -1083,8 +1084,6 @@ impl Default for SuePaint {
             material_pick: None,
             material_thumbs: HashMap::new(),
             extras: crate::extras::Extras::default(),
-            scans: crate::scan::Scans::default(),
-            hand_scan: None,
             material_kinds: crate::materials::MaterialKinds::builtin(),
             hub: crate::hub::MaterialsPlace::default(),
             new_canvas: crate::mobile::NewCanvas::default(),
@@ -1389,58 +1388,15 @@ impl SuePaint {
     /// The current layer if raster tools can work on it: not a vector
     /// layer, which only pens, brushes and erasers draw on.
     pub(crate) fn paintable(&self, arena: &Arena) -> Result<doc::LayerInfo, String> {
-        self.paintable_on(arena, false)
-    }
-
-    /// As [`Self::paintable`], for a tool that lays its pixels in the mask
-    /// while Edit Mask is on (Fill, Gradient, Edit Fill and Delete, the
-    /// Blend tool): a layer of any kind whose mask is edited is taken, a
-    /// folder's too (CT-1, CT-2).
-    pub(crate) fn mask_paintable(&self, arena: &Arena) -> Result<doc::LayerInfo, String> {
-        self.paintable_on(arena, true)
-    }
-
-    fn paintable_on(&self, arena: &Arena, masks: bool) -> Result<doc::LayerInfo, String> {
-        let info = self.drawable_on(arena, masks)?;
-        let on_mask = masks && self.editing_mask_of(arena, info.id);
-        if !on_mask && crate::vector::is_vector(arena, info.id) {
+        let info = self.drawable(arena)?;
+        if crate::vector::is_vector(arena, info.id) {
             return Err(tr!("vector-layer-draw-pens-brushes-pick", name = info.name));
         }
         Ok(info)
     }
 
-    /// The current layer while its mask is edited (Edit Mask on, and the
-    /// layer has one), whatever kind of layer it is: a gradient, fill or
-    /// tone layer's mask is gray pixels and takes brushes, fills and the
-    /// Blend tool as a raster layer's does. `None` when no mask is
-    /// edited; else the layer, or why not (locked or hidden, as for any
-    /// layer).
-    pub(crate) fn mask_layer(&self, arena: &Arena) -> Option<Result<doc::LayerInfo, String>> {
-        self.doc().filter(|doc| doc.mask_edit)?;
-        let info = self.layer_info(arena)?;
-        doc::mask_of(arena, info.id)?;
-        Some(if info.locked {
-            Err(tr!("is-locked", name = info.name))
-        } else if !info.style.visible {
-            Err(tr!("is-hidden", name = info.name))
-        } else {
-            Ok(info)
-        })
-    }
-
     /// The current layer if pens and brushes can draw on it.
     pub(crate) fn drawable(&self, arena: &Arena) -> Result<doc::LayerInfo, String> {
-        self.drawable_on(arena, false)
-    }
-
-    /// As [`Self::drawable`], for pens, brushes and erasers, which draw in
-    /// the mask while Edit Mask is on: a layer of any kind whose mask is
-    /// edited is taken, a folder's too.
-    pub(crate) fn mask_drawable(&self, arena: &Arena) -> Result<doc::LayerInfo, String> {
-        self.drawable_on(arena, true)
-    }
-
-    fn drawable_on(&self, arena: &Arena, masks: bool) -> Result<doc::LayerInfo, String> {
         if let Some(info) = self.layer_info(arena)
             && crate::three::is_3d(arena, info.id)
         {
@@ -1448,19 +1404,12 @@ impl SuePaint {
         }
         let info = self.layer_info(arena).ok_or(tr!("pick-layer-draw-first"))?;
         // A File Object layer shows its file: it is rasterized first.
-        if !(masks && self.editing_mask_of(arena, info.id)) && Self::is_file_object(arena, info.id)
-        {
+        if Self::is_file_object(arena, info.id) {
             return Err(tr!("file-object-rasterize-to-draw", name = info.name));
         }
-        // While its mask is edited, a folder or any other kind of layer
-        // with a mask takes the strokes of a tool that knows masks there,
-        // in the mask's gray pixels. Other tools (figures, filters, warps)
-        // work on the layer's own pixels, so they still refuse a folder.
-        let on_mask = masks && self.editing_mask_of(arena, info.id);
         match info.kind {
             LayerKind::Raster => {}
             LayerKind::Paper => return Err(tr!("paper-layer-cannot-drawn")),
-            LayerKind::Other if on_mask => {}
             LayerKind::Other if doc::is_folder(arena, info.id) => {
                 return Err(tr!("folder-pick-layer-draw", name = info.name));
             }
@@ -1472,18 +1421,10 @@ impl SuePaint {
         if !info.style.visible {
             return Err(tr!("is-hidden", name = info.name));
         }
-        if !on_mask
-            && doc::raster(arena, info.id)
-                .is_none_or(|raster| raster.format() != PixelFormat::Rgba8)
-        {
+        if doc::raster(arena, info.id).is_none_or(|raster| raster.format() != PixelFormat::Rgba8) {
             return Err(tr!("is-not-an-rgba-layer", name = info.name));
         }
         Ok(info)
-    }
-
-    /// Whether Edit Mask is on and `layer` has a mask to edit.
-    fn editing_mask_of(&self, arena: &Arena, layer: EntityId) -> bool {
-        self.doc().is_some_and(|doc| doc.mask_edit) && doc::mask_of(arena, layer).is_some()
     }
 
     // ----- Keeping up with the arena ---------------------------------------

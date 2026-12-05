@@ -36,9 +36,10 @@ pub use kinds::{
     set_gradient,
 };
 pub use layers::{
-    CORRECTION, CORRECTION_FILTER, REFERENCE, TEXT, add_layer_pixels, add_layers_pixels, add_paper,
-    add_raster_layer, add_raster_layer_at, add_vector_layer, add_vector_lines, delete, duplicate,
-    is_reference, landed, merge_down, merge_layers, merge_visible, new_correction, transfer_down,
+    CORRECTION, CORRECTION_FILTER, MASKING, REFERENCE, TEXT, add_layer_pixels, add_layers_pixels,
+    add_paper, add_raster_layer, add_raster_layer_at, add_vector_layer, add_vector_lines, delete,
+    duplicate, is_masking, is_reference, landed, merge_down, merge_layers, merge_visible,
+    new_correction, transfer_down,
 };
 pub use lines_tones::{LinesAndTones, lines_and_tones};
 pub use masks::{
@@ -304,6 +305,7 @@ pub fn label(key: &str, value: &Value) -> String {
         PALETTE_COLOR => tr!("change-palette-color"),
         MASK_LINKED => pick(&tr!("link-mask-to-layer"), &tr!("unlink-mask-from-layer")),
         crate::effects::EXPRESSION | crate::effects::THRESHOLD => tr!("expression-color"),
+        MASKING => pick(&tr!("set-as-mask-layer"), &tr!("unset-mask-layer")),
         REFERENCE => pick(
             &tr!("set-as-reference-layer"),
             &tr!("unset-reference-layer"),

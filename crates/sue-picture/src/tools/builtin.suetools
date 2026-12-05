@@ -37,7 +37,7 @@ tool	Eyedropper	eyedropper	I
 group	Eyedropper
 sub	eyedropper	Obtain Display Color
 sub	eyedropper	Obtain Layer Color
-tool	Pen	pen	P
+tool	Brush	brush	B
 group	Pen
 sub	pen	G-pen
 sub	pen	Grainy G-pen
@@ -51,7 +51,6 @@ sub	pen	Fineliner
 sub	pen	Felt pen
 sub	pen	Dot pen
 sub	pen	Flat marker
-tool	Sketch	pencil	P
 group	Pencil
 sub	pencil	Pencil
 sub	pencil	Mechanical pencil
@@ -60,7 +59,6 @@ sub	pencil	Charcoal
 sub	pencil	Crayon
 sub	pencil	Pastel
 sub	pencil	Chalk
-tool	Brush	brush	B
 group	Watercolor
 sub	brush	Round watercolor brush
 sub	brush	Flat watercolor brush
@@ -74,13 +72,11 @@ sub	brush	Brush pen
 sub	brush	Dry ink
 sub	brush	Watery ink
 sub	brush	Pointillism
-tool	Airbrush	airbrush	B
 group	Airbrush
 sub	airbrush	Soft
 sub	airbrush	Spray
 sub	airbrush	Droplet
 sub	airbrush	Tone scraping
-tool	Decoration	decoration	B
 group	Decoration
 sub	decoration	Stars
 sub	decoration	Hearts

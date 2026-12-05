@@ -274,20 +274,6 @@ fn workspace_reload_state(paint: &SuePaint, _: &Facts<'_>, _: Call<'_>) -> ItemS
     )
 }
 
-/// A workspace Sue Paint ships (Illustration, Animation).
-fn workspace_preset(paint: &mut SuePaint, _: &mut AppletContext<'_>, call: Call<'_>) {
-    paint.use_preset(call.arg);
-}
-
-/// A preset works when Sue Paint ships one of that name.
-fn workspace_preset_state(_: &SuePaint, _: &Facts<'_>, call: Call<'_>) -> ItemState {
-    when(
-        crate::extras::PRESETS
-            .iter()
-            .any(|preset| preset.id == call.arg),
-    )
-}
-
 // Layout styles.
 
 /// A style of Window, Layout Style: the setting `sue_paint.layout_style`,
@@ -664,13 +650,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         "reset",
         workspace_reload,
         workspace_reload_state,
-    ),
-    family(
-        "window.workspace.preset.",
-        "workspace-preset",
-        "layout-style",
-        workspace_preset,
-        workspace_preset_state,
     ),
     family(
         crate::layout_style::COMMAND_PREFIX,
@@ -1156,7 +1135,7 @@ mod tests {
     }
 
     #[test]
-    fn workspaces_reload_check_the_one_in_use_and_presets_lay_out() {
+    fn workspaces_reload_and_check_the_one_in_use() {
         let mut paint = paint_with(1);
         with_context(|cx| {
             assert!(!enabled(&paint, cx, "window.workspace.reload"));
@@ -1176,18 +1155,6 @@ mod tests {
             assert!(!enabled(&paint, cx, "window.workspace.reload"));
             paint.workspaces[0].name = "Inking".to_owned();
             assert!(enabled(&paint, cx, "window.workspace.reload"));
-            // The Animation preset opens the Timeline with the cels by
-            // the layers; Illustration is the style's own arrangement.
-            registry().run(&mut paint, cx, "window.workspace.preset.animation");
-            assert!(!paint.dock.row_folded[1] && paint.panels.timeline);
-            assert_eq!(
-                paint.dock.find(Palette::Cels),
-                paint.dock.find(Palette::Layer)
-            );
-            assert!(!checked(&paint, cx, "window.workspace.use.0"));
-            registry().run(&mut paint, cx, "window.workspace.preset.illustration");
-            assert_eq!(paint.dock, crate::dock::classic_layout());
-            assert!(!enabled(&paint, cx, "window.workspace.preset.none"));
         });
     }
 

@@ -65,6 +65,7 @@ idle = 待機中
 close-esc = 閉じる (Esc)
 files = ファイル
 pick-a-color = 色を選ぶ
+color-hex-code = 16進カラーコード
 none = なし
 curve-pen-pressure = 筆圧
 curve-output = 出力

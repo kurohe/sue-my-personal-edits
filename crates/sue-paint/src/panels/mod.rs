@@ -29,7 +29,7 @@ pub(crate) mod sub_tool_detail;
 mod sub_view;
 pub(crate) mod timeline;
 pub(crate) mod tool;
-mod tool_property;
+pub(crate) mod tool_property;
 
 use egui::{Color32, Id, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
 use sue_wm::{AppletContext, Theme};

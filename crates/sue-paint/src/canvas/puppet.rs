@@ -73,7 +73,7 @@ impl PinDrag {
                 [now[0] - self.start[0], now[1] - self.start[1]],
             ),
             PinHow::Turn { about } => {
-                let angle = crate::transform::drag_angle(about, self.start, now, step);
+                let angle = crate::transform_ui::drag_angle(about, self.start, now, step);
                 crate::warp::turn_picked(&mut pins, about, angle);
             }
             PinHow::Pick { add } => crate::warp::pick_inside(

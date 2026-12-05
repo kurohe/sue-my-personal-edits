@@ -169,6 +169,7 @@ impl SuePaint {
     ) {
         let ctx = ui.ctx().clone();
         let blocked = self.dialog.is_some()
+            || self.color_picking.is_some()
             || self.files.dialog_open()
             || self.menubar.is_open()
             || !self.ready;

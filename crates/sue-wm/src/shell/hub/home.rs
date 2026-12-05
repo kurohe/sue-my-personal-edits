@@ -97,12 +97,34 @@ impl Shell {
         narrow: bool,
         acts: &mut Vec<HubAct>,
     ) {
+        // The logo stands big beside the name and grows with the page; a
+        // phone keeps the small row.
+        let logo = if narrow {
+            0.0
+        } else {
+            (width * 0.16).clamp(96.0, 220.0)
+        };
         let height = Density::of(ui)
             .icon_button()
-            .max(theme.text_size(TextRole::Display) * 1.4);
+            .max(theme.text_size(TextRole::Display) * 1.4)
+            .max(logo);
         let (row, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
+        let mut name = row.left_center();
+        if logo > 0.0 {
+            let mark = Rect::from_min_size(
+                egui::pos2(row.left(), row.center().y - logo / 2.0),
+                Vec2::splat(logo),
+            );
+            let painter = ui.painter();
+            // Its own drawing; the white silhouette, tinted to the text,
+            // if that cannot be drawn.
+            if !crate::brand::logo_mark(painter, &mut *io.textures, mark) {
+                crate::brand::mark(painter, &mut *io.textures, mark, theme.text);
+            }
+            name.x += logo + theme.space(Space::S5);
+        }
         ui.painter().text(
-            row.left_center(),
+            name,
             egui::Align2::LEFT_CENTER,
             if narrow {
                 tr!("hub-home")

@@ -346,7 +346,7 @@ impl SuePaint {
         let mut rgba = [r, g, b, 255];
         ui.horizontal(|ui| {
             caption(ui, label, theme);
-            // A click on the bar opens Sue's color settings.
+            // A click on the bar opens Sue's color popup.
             let pick = sue_wm::color_button(ui, (key, id), &mut rgba, false, theme);
             let [r, g, b, _] = rgba;
             self.live_value(

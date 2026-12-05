@@ -66,7 +66,7 @@ fn an_empty_home_offers_work_to_start_and_what_is_good_to_know() {
     // Start Something New: kinds of work from every studio, in turn.
     let offered = starts(&runtime);
     assert!(offered.len() >= 4, "{offered:?}");
-    for studio in [sue_paint::ID, sue_writer::ID] {
+    for studio in [sue_paint::ID] {
         assert!(
             offered.iter().any(|(applet, ..)| applet == studio),
             "{studio} offers a kind of work: {offered:?}"
@@ -74,18 +74,6 @@ fn an_empty_home_offers_work_to_start_and_what_is_good_to_know() {
     }
     // A row per studio, in the order of the studio cards.
     assert_eq!(offered[0].0, sue_paint::ID);
-    let first_writer = offered
-        .iter()
-        .find(|(applet, ..)| applet == sue_writer::ID)
-        .map(|(.., rect)| *rect)
-        .unwrap();
-    assert!(
-        offered
-            .iter()
-            .filter(|(applet, ..)| applet == sue_paint::ID)
-            .all(|(.., rect)| rect.bottom() < first_writer.top()),
-        "Sue Paint's row, then Sue Writer's"
-    );
     assert!(
         offered.iter().all(|(_, key, _)| key != "custom"),
         "what asks first stays in New's menu"

@@ -302,7 +302,6 @@ impl SuePaint {
                 {
                     doc.layer = next;
                     doc.picked.clear();
-                    doc.mask_edit = false;
                 }
             }
             Err(error) => cx.fail(error),
@@ -311,15 +310,10 @@ impl SuePaint {
 }
 
 impl SuePaint {
-    /// Change Palette Color: the offered color named `name` (`none`: No
-    /// Palette Color) on the current and every picked layer, one step.
-    pub(crate) fn set_palette_color_named(&mut self, cx: &mut AppletContext<'_>, name: &str) {
-        let color = doc::named_palette_color(name);
-        if color.is_none() && name != "none" {
-            return;
-        }
+    /// No Palette Color on the current and every picked layer, one step.
+    pub(crate) fn clear_palette_color(&mut self, cx: &mut AppletContext<'_>) {
         let ids = self.picked_layers(&cx.world.arena);
-        if let Some(edit) = doc::set_palette_color(&cx.world.arena, &ids, color) {
+        if let Some(edit) = doc::set_palette_color(&cx.world.arena, &ids, None) {
             Self::apply(cx, edit);
         }
     }

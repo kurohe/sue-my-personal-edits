@@ -20,7 +20,6 @@ mod comps;
 mod fill;
 mod filter;
 mod frame;
-pub mod hand_scanner;
 mod lines_tones;
 mod modifiers;
 mod new;
@@ -60,7 +59,7 @@ pub(crate) use crate::gradient_bar::GradientLibrary;
 pub(crate) use canvas::{
     CanvasDialog, CanvasProperties, ConvertDialog, PerspectiveDialog, ResolutionDialog,
 };
-pub(crate) use color::{ColorDialog, ColorTarget, cmyk_of, rgb_of_cmyk};
+pub(crate) use color::{ColorDialog, ColorPicking, ColorTarget, cmyk_of, rgb_of_cmyk};
 pub(crate) use colorize::ColorizeDialog;
 pub(crate) use command_bar::{BarDialog, BarTarget};
 pub(crate) use comps::CompsDialog;
@@ -82,6 +81,8 @@ pub(crate) use timelapse::TimelapseDialog;
 #[derive(Clone, Debug)]
 #[allow(clippy::large_enum_variant, reason = "one dialog is open at a time")]
 pub(crate) enum Dialog {
+    /// Colorize.
+    Colorize(ColorizeDialog),
     /// Edit, Advanced Fill (its settings live on the studio).
     AdvancedFill,
     New(NewDialog),
@@ -166,7 +167,7 @@ pub(crate) enum Dialog {
     Grid(EntityId, crate::grid::Grid),
     /// Layer, Ruler/Frame, Divide Frame Border Equally.
     DivideFrame(crate::comic::DivideSpec),
-    /// Color Settings, Edit Color Sets, and the names of sets and colors.
+    /// Edit Color Sets, and the names of sets and colors.
     Color(ColorDialog),
     /// Deleting picked layer folders asks first: whether "Do not show
     /// again" is ticked.
@@ -176,11 +177,6 @@ pub(crate) enum Dialog {
     /// A dialog of the timeline (New Timeline, the animation exports,
     /// Audio Clip Settings and the rest).
     Anim(Box<AnimDialog>),
-    /// Edit, Colorize: the line art, the hint layer and the blur.
-    Colorize(ColorizeDialog),
-    /// The Hand Scanner: the camera poses the 3D hand (its camera,
-    /// tracker and the pose to go back to live on the studio).
-    HandScanner,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -472,7 +468,6 @@ impl Dialog {
             .fixed(sue_wm::fonts::MANAGE_SIZE.y)
             .enter_is_the_bodys(),
             Dialog::Colorize(_) => Look::new(tr!("colorize"), Form, Footer::none()),
-            Dialog::HandScanner => Look::new(tr!("hand-scanner-title"), Wide, ok()),
             // Its body draws its own OK and Cancel, by its preview.
             Dialog::Correction(_, filter, ..) => Look::new(
                 filter.label(),
@@ -498,6 +493,7 @@ impl SuePaint {
         theme: &Theme,
     ) {
         self.save_ask_ui(ctx, cx, theme);
+        self.color_popup_ui(ctx, cx, theme);
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
@@ -638,7 +634,6 @@ impl SuePaint {
             Dialog::Perspective(perspective) => perspective_ui(ui, perspective, theme),
             Dialog::Correction(_, filter, ..) => self.correction_dialog_ui(ui, filter, cx, theme),
             Dialog::Colorize(colorize) => colorize_ui(ui, colorize, theme),
-            Dialog::HandScanner => self.hand_scanner_ui(ui, cx, theme),
             Dialog::Canvas(canvas) => canvas_ui(ui, canvas, theme),
             Dialog::Resolution(resolution) => resolution_ui(ui, resolution, theme),
             Dialog::Shortcuts => shortcuts_ui(ui, cx, room, change_keys, theme),
@@ -729,7 +724,6 @@ impl SuePaint {
             Dialog::Anim(dialog) => self.anim_dialog_ok(cx, *dialog),
             Dialog::Color(color) => self.color_dialog_ok(cx, color),
             Dialog::Colorize(colorize) => self.colorize_ok(cx, &colorize),
-            Dialog::HandScanner => self.hand_scanner_end(cx, true),
             Dialog::Message(..)
             | Dialog::Shortcuts
             | Dialog::Pages(_)
@@ -794,7 +788,6 @@ impl SuePaint {
             | Dialog::Anim(_)
             | Dialog::Colorize(_) => {}
             Dialog::Color(color) => self.color_dialog_cancel(cx, color),
-            Dialog::HandScanner => self.hand_scanner_end(cx, false),
         }
     }
 }

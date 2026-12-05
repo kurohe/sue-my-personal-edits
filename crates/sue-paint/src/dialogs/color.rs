@@ -1,33 +1,32 @@
-//! The color dialogs: Color Settings, which edits one color by eye and by
-//! number (hue, saturation and value; red, green and blue; cyan, magenta,
-//! yellow and black; L*a*b*; hex), opened by a double click on a color;
-//! Edit Color Sets, the list of sets to reorder, add, copy, rename and
-//! delete; and the two small dialogs that name a set and a color.
+//! The color popup of Sue Paint and the color dialogs. A click on a
+//! drawing color, a double click on one in the Color Set palette and the
+//! layer palette color all open Sue's shared color popup
+//! ([`sue_wm::color_popup_at`]); [`ColorPicking`] says where the color it
+//! picks goes. The dialogs are Edit Color Sets, the list of sets to
+//! reorder, add, copy, rename and delete, and the two small dialogs that
+//! name a set and a color.
 //!
-//! The conversions the Color Slider palette shares live here too:
-//! [`cmyk_of`], [`rgb_of_cmyk`], [`lab_of`] and [`rgb_of_lab`].
+//! The conversions the Color Slider palette uses live here too:
+//! [`cmyk_of`] and [`rgb_of_cmyk`].
 
 use egui::{Align, Id, Key, Layout, Modifiers, Rect, Sense, Ui, UiBuilder, vec2};
 use sue_wm::ui::{self, Density, Space, TextRole};
-use sue_wm::{AppletContext, Theme};
+use sue_wm::{AppletContext, PopupClose, Theme};
 
 use super::{Dialog, Outcome};
 use crate::color;
 use crate::colorsets::Standard;
 use crate::studio::SuePaint;
 
-/// The Color Settings dialog's size before the screen clamps it.
-const SETTINGS_SIZE: egui::Vec2 = egui::Vec2::new(680.0, 490.0);
 /// Edit Color Sets' size.
 const SETS_SIZE: egui::Vec2 = egui::Vec2::new(600.0, 420.0);
 /// The size of the dialogs that ask for a name.
 const NAME_SIZE: egui::Vec2 = egui::Vec2::new(380.0, 180.0);
-/// How many control heights the Color Settings wheel is across.
-const WHEEL_ROWS: f32 = 8.0;
+/// How wide the point the color popup is opened at is: a press that close
+/// to it leaves the popup open.
+const ANCHOR: f32 = 8.0;
 /// How many control heights the buttons of Edit Color Sets are wide.
 const BUTTON_ROWS: f32 = 7.5;
-/// How many control heights a number field of Color Settings is wide.
-const FIELD_ROWS: f32 = 2.6;
 
 // ----- Conversions -----------------------------------------------------------
 
@@ -51,78 +50,9 @@ pub(crate) fn rgb_of_cmyk([c, m, y, k]: [f32; 4]) -> [u8; 3] {
     color::bytes([channel(c), channel(m), channel(y)])
 }
 
-/// The D65 white point, in XYZ.
-const WHITE: [f32; 3] = [0.950_47, 1.0, 1.088_83];
-
-/// sRGB's transfer curve, undone.
-fn linear(channel: f32) -> f32 {
-    if channel <= 0.040_45 {
-        channel / 12.92
-    } else {
-        ((channel + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-/// sRGB's transfer curve.
-fn gamma(channel: f32) -> f32 {
-    if channel <= 0.003_130_8 {
-        channel * 12.92
-    } else {
-        1.055 * channel.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-/// CIE L* (0 to 100), a* and b* (about -128 to 127) of sRGB bytes, under
-/// the D65 white of sRGB.
-#[must_use]
-pub(crate) fn lab_of(rgb: [u8; 3]) -> [f32; 3] {
-    let [r, g, b] = color::unit(rgb).map(linear);
-    let xyz = [
-        0.412_456_4 * r + 0.357_576_1 * g + 0.180_437_5 * b,
-        0.212_672_9 * r + 0.715_152_2 * g + 0.072_175 * b,
-        0.019_333_9 * r + 0.119_192 * g + 0.950_304_1 * b,
-    ];
-    let f = |t: f32| {
-        if t > 216.0 / 24_389.0 {
-            t.cbrt()
-        } else {
-            (24_389.0 / 27.0 * t + 16.0) / 116.0
-        }
-    };
-    let [fx, fy, fz] = [0, 1, 2].map(|axis| f(xyz[axis] / WHITE[axis]));
-    [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
-}
-
-/// sRGB bytes of CIE L*a*b* under D65; colors outside sRGB are clipped.
-#[must_use]
-pub(crate) fn rgb_of_lab([l, a, b]: [f32; 3]) -> [u8; 3] {
-    let fy = (l + 16.0) / 116.0;
-    let fx = fy + a / 500.0;
-    let fz = fy - b / 200.0;
-    let back = |t: f32| {
-        if t.powi(3) > 216.0 / 24_389.0 {
-            t.powi(3)
-        } else {
-            (116.0 * t - 16.0) * 27.0 / 24_389.0
-        }
-    };
-    let [x, y, z] = [back(fx), back(fy), back(fz)]
-        .into_iter()
-        .zip(WHITE)
-        .map(|(t, white)| t * white)
-        .collect::<Vec<_>>()[..]
-    else {
-        return [0, 0, 0];
-    };
-    let r = 3.240_454_2 * x - 1.537_138_5 * y - 0.498_531_4 * z;
-    let g = -0.969_266 * x + 1.876_010_8 * y + 0.041_556 * z;
-    let b = 0.055_643_4 * x - 0.204_025_9 * y + 1.057_225_2 * z;
-    color::bytes([r, g, b].map(|channel| gamma(channel.max(0.0))))
-}
-
 // ----- The dialogs -----------------------------------------------------------
 
-/// Which color the Color Settings dialog edits.
+/// Which color the color popup edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ColorTarget {
     /// The main drawing color.
@@ -131,49 +61,38 @@ pub(crate) enum ColorTarget {
     Sub,
     /// A cell of a color set: the set and the cell.
     Cell(usize, usize),
+    /// The palette color of the current and every picked layer (the label
+    /// the Layer palette shows, not a color of the picture).
+    LayerPalette,
 }
 
-/// The Color Settings dialog: what it edits, the color as it stands, the
-/// color it had when it opened, the hue kept while the color is gray, and
-/// the hex code being typed.
-#[derive(Clone, Debug)]
-pub(crate) struct ColorSettings {
+/// The open color popup: what it edits, the color as it stands, the color
+/// it had when it opened, and the point it opened at.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ColorPicking {
     pub target: ColorTarget,
     pub rgb: [u8; 3],
     pub before: [u8; 3],
-    pub hue: f32,
-    pub hex: String,
+    /// Set on the first frame it is drawn, from where the pointer is.
+    anchor: Option<Rect>,
 }
 
-impl ColorSettings {
-    /// The dialog for `target`, whose color is `rgb`.
+impl ColorPicking {
+    /// The popup for `target`, whose color is `rgb`.
     #[must_use]
-    pub fn new(target: ColorTarget, rgb: [u8; 3], hue: f32) -> Self {
+    pub fn new(target: ColorTarget, rgb: [u8; 3]) -> Self {
         Self {
             target,
             rgb,
             before: rgb,
-            hue,
-            hex: color::hex(rgb),
+            anchor: None,
         }
-    }
-
-    /// Takes `rgb` as the color, keeping the hue while it is gray.
-    fn set(&mut self, rgb: [u8; 3]) {
-        let [h, s, _] = sue_wm::hsv_of(rgb);
-        if s > 0.0 {
-            self.hue = h;
-        }
-        self.rgb = rgb;
-        self.hex = color::hex(rgb);
     }
 }
 
 /// One of the color dialogs.
 #[derive(Clone, Debug)]
 pub(crate) enum ColorDialog {
-    /// Color Settings.
-    Settings(ColorSettings),
     /// The name of a new set (`None`) or of the set at an index.
     SetName(Option<usize>, String),
     /// The name of a color: the set, the cell and the name typed.
@@ -190,7 +109,6 @@ impl ColorDialog {
     /// The dialog's title and its size before the screen clamps it.
     pub(super) fn title_and_size(&self) -> (String, egui::Vec2) {
         match self {
-            Self::Settings(_) => (tr!("color-settings"), SETTINGS_SIZE),
             Self::SetName(None, _) => (tr!("new-color-set"), NAME_SIZE),
             Self::SetName(Some(_), _) => (tr!("rename-color-set"), NAME_SIZE),
             Self::ColorName(..) => (tr!("change-color-name"), NAME_SIZE),
@@ -232,41 +150,10 @@ fn caption(ui: &mut Ui, text: &str, theme: &Theme) {
     );
 }
 
-/// One number of Color Settings: `name`, the field, and its unit. `true`
-/// when it was changed.
-fn number(
-    ui: &mut Ui,
-    salt: &str,
-    name: &str,
-    value: &mut f32,
-    range: std::ops::RangeInclusive<f64>,
-    unit: &str,
-    theme: &Theme,
-) -> bool {
-    let width = Density::of(ui).control_height() * FIELD_ROWS;
-    let mut wide = f64::from(*value);
-    let before = wide;
-    ui::form_row(ui, name, theme.space(Space::S5), theme, |ui| {
-        let field = ui::number_field(salt, &mut wide)
-            .range(range)
-            .decimals(0)
-            .suffix(unit)
-            .label(name)
-            .width(width)
-            .show(ui, theme);
-        ui::tooltip(field, &ui::Tip::new(name), theme);
-    });
-    if (wide - before).abs() > f64::EPSILON {
-        *value = wide as f32;
-        true
-    } else {
-        false
-    }
-}
-
 impl SuePaint {
-    /// Opens Color Settings on `target`: a double click on a drawing
-    /// color, on a swatch of a set, or the command `color.settings`.
+    /// Opens the color popup on `target`: a click on a drawing color, a
+    /// double click on one or on a swatch of a set, or the command
+    /// `color.settings`.
     pub(crate) fn open_color_settings(&mut self, target: ColorTarget) {
         let rgb = match target {
             ColorTarget::Main => self.main,
@@ -283,19 +170,70 @@ impl SuePaint {
                     None => return,
                 }
             }
+            ColorTarget::LayerPalette => self.drawing_color(),
         };
-        self.dialog = Some(Dialog::Color(ColorDialog::Settings(ColorSettings::new(
-            target, rgb, self.hue,
-        ))));
+        self.color_picking = Some(ColorPicking::new(target, rgb));
     }
 
-    /// Opens Color Settings on the drawing color.
+    /// Opens the color popup to choose the palette color of the current
+    /// layer (and every picked one), starting from the color it has now,
+    /// or the drawing color when it has none.
+    pub(crate) fn open_palette_color_settings(&mut self, arena: &sue_core::Arena) {
+        let Some(layer) = self.layer() else {
+            return;
+        };
+        let rgb = crate::doc::palette_color(arena, layer).map_or_else(
+            || self.drawing_color(),
+            |color| color::bytes(color.to_space(sue_core::ColorSpace::Srgb).rgb),
+        );
+        self.color_picking = Some(ColorPicking::new(ColorTarget::LayerPalette, rgb));
+    }
+
+    /// Opens the color popup on the drawing color.
     pub(crate) fn open_drawing_color_settings(&mut self) {
         self.open_color_settings(if self.sub_active {
             ColorTarget::Sub
         } else {
             ColorTarget::Main
         });
+    }
+
+    /// Draws the open color popup, if any. A press outside it or Enter
+    /// puts the color where it was opened from; Esc leaves it as it was.
+    pub(super) fn color_popup_ui(
+        &mut self,
+        ctx: &egui::Context,
+        cx: &mut AppletContext<'_>,
+        theme: &Theme,
+    ) {
+        let Some(mut picking) = self.color_picking.take() else {
+            return;
+        };
+        let anchor = *picking.anchor.get_or_insert_with(|| {
+            let at = ctx
+                .input(|input| input.pointer.interact_pos())
+                .unwrap_or_else(|| ctx.content_rect().center());
+            Rect::from_center_size(at, egui::Vec2::splat(ANCHOR))
+        });
+        let [r, g, b] = picking.rgb;
+        let mut rgba = [r, g, b, u8::MAX];
+        let popup = sue_wm::color_popup_at(
+            ctx,
+            Id::unique("sue-paint-color-popup"),
+            anchor,
+            true,
+            &mut rgba,
+            false,
+            theme,
+        );
+        picking.rgb = [rgba[0], rgba[1], rgba[2]];
+        match popup.closed {
+            None => self.color_picking = Some(picking),
+            Some(PopupClose::Done) if picking.rgb != picking.before => {
+                self.keep_picked_color(cx, picking);
+            }
+            Some(_) => {}
+        }
     }
 
     /// Asks for the name of a new set, or of the set at `index`.
@@ -361,7 +299,6 @@ impl SuePaint {
         theme: &Theme,
     ) -> Outcome {
         match dialog {
-            ColorDialog::Settings(settings) => settings_ui(ui, settings, theme),
             ColorDialog::SetName(_, name) => name_ui(ui, "sue-paint-set-name", name, theme),
             ColorDialog::ColorName(_, _, name) => name_ui(ui, "sue-paint-color-name", name, theme),
             ColorDialog::EditSets(picked, name, deleting) => {
@@ -382,7 +319,6 @@ impl SuePaint {
     /// What OK does in a color dialog.
     pub(super) fn color_dialog_ok(&mut self, cx: &mut AppletContext<'_>, dialog: ColorDialog) {
         match dialog {
-            ColorDialog::Settings(settings) => self.color_settings_ok(cx, &settings),
             ColorDialog::SetName(None, name) => {
                 let name = if name.trim().is_empty() {
                     tr!("my-colors")
@@ -438,12 +374,12 @@ impl SuePaint {
         }
     }
 
-    /// Color Settings' OK: the color goes where the dialog was opened from.
-    fn color_settings_ok(&mut self, cx: &mut AppletContext<'_>, settings: &ColorSettings) {
-        let rgb = settings.rgb;
-        match settings.target {
+    /// The popup's color goes where it was opened from.
+    fn keep_picked_color(&mut self, cx: &mut AppletContext<'_>, picking: ColorPicking) {
+        let rgb = picking.rgb;
+        match picking.target {
             ColorTarget::Main | ColorTarget::Sub => {
-                let sub = settings.target == ColorTarget::Sub;
+                let sub = picking.target == ColorTarget::Sub;
                 if sub == self.sub_active {
                     self.set_drawing_color(rgb);
                     self.transparent = false;
@@ -451,6 +387,14 @@ impl SuePaint {
                     self.sub = rgb;
                 } else {
                     self.main = rgb;
+                }
+            }
+            ColorTarget::LayerPalette => {
+                let ids = self.picked_layers(&cx.world.arena);
+                let [r, g, b] = rgb;
+                let color = Some(sue_core::Color::srgb8(r, g, b));
+                if let Some(edit) = crate::doc::set_palette_color(&cx.world.arena, &ids, color) {
+                    Self::apply(cx, edit);
                 }
             }
             ColorTarget::Cell(set, cell) => {
@@ -763,189 +707,6 @@ fn name_ui(ui: &mut Ui, salt: &str, name: &mut String, theme: &Theme) -> Outcome
     if entered { Outcome::Ok } else { outcome }
 }
 
-/// Color Settings: the wheel, the color before and now, the hex code, and
-/// the color as numbers in four models.
-fn settings_ui(ui: &mut Ui, settings: &mut ColorSettings, theme: &Theme) -> Outcome {
-    let density = Density::of(ui);
-    let side = density.control_height() * WHEEL_ROWS;
-    let gap = theme.space(Space::S6);
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = gap;
-        // The wheel, the two swatches and the hex code.
-        ui.vertical(|ui| {
-            ui.set_width(side);
-            let (area, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-            let mut wheel = ui.new_child(UiBuilder::new().max_rect(area));
-            let [r, g, b] = settings.rgb;
-            let mut rgba = [r, g, b, u8::MAX];
-            let pick = sue_wm::color_wheel(
-                &mut wheel,
-                Id::unique("sue-paint-color-settings-wheel"),
-                &mut rgba,
-                side,
-            );
-            if pick.changed {
-                settings.set([rgba[0], rgba[1], rgba[2]]);
-            }
-            ui.add_space(theme.space(Space::S4));
-            // Now beside before; a click on before takes it back.
-            let half = (side - theme.space(Space::S2)) / 2.0;
-            let tall = density.control_height();
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = theme.space(Space::S2);
-                for (salt, rgb, name) in [
-                    ("now", settings.rgb, tr!("color-new")),
-                    ("before", settings.before, tr!("color-current")),
-                ] {
-                    ui.vertical(|ui| {
-                        let (rect, response) =
-                            ui.allocate_exact_size(vec2(half, tall), Sense::click());
-                        let [r, g, b] = rgb;
-                        sue_wm::swatch(ui, rect, [r, g, b, u8::MAX], theme);
-                        ui::focus_ring(ui, &response, theme.radius(ui::Radius::Xs), theme);
-                        let help = if salt == "before" {
-                            tr!("color-current-help")
-                        } else {
-                            color::hex(rgb)
-                        };
-                        let response =
-                            ui::tooltip(response, &ui::Tip::new(&name).help(&help), theme);
-                        if salt == "before" && response.clicked() {
-                            settings.set(settings.before);
-                        }
-                        caption(ui, &name, theme);
-                    });
-                }
-            });
-            ui.add_space(theme.space(Space::S4));
-            ui::form_row(ui, &tr!("hex"), theme.space(Space::S7), theme, |ui| {
-                let field = ui::text_field("sue-paint-color-settings-hex", &mut settings.hex)
-                    .label(&tr!("hex"))
-                    .width(side - theme.space(Space::S7) - theme.label_gap())
-                    .show(ui, theme);
-                let field = ui::tooltip(field, &ui::Tip::new(&tr!("hex")), theme);
-                if field.changed()
-                    && let Some(rgb) = color::parse_hex(&settings.hex)
-                {
-                    let hex = settings.hex.clone();
-                    settings.set(rgb);
-                    settings.hex = hex;
-                }
-                if field.lost_focus() {
-                    settings.hex = color::hex(settings.rgb);
-                }
-            });
-        });
-        // The numbers.
-        let rgb = settings.rgb;
-        let [_, s, v] = sue_wm::hsv_of(rgb);
-        let mut hsv = [settings.hue, s * 100.0, v * 100.0];
-        let mut channels = rgb.map(f32::from);
-        let mut cmyk = cmyk_of(rgb).map(|ink| ink * 100.0);
-        let mut lab = lab_of(rgb);
-        let mut next = None;
-        ui.vertical(|ui| {
-            caption(ui, &tr!("color-mode-hsv"), theme);
-            let names = [tr!("color-h"), tr!("color-s"), tr!("color-v")];
-            let mut changed = false;
-            for (index, name) in names.iter().enumerate() {
-                let (range, unit) = if index == 0 {
-                    (0.0..=359.0, "\u{b0}")
-                } else {
-                    (0.0..=100.0, "%")
-                };
-                changed |= number(
-                    ui,
-                    &format!("sue-paint-hsv-{index}"),
-                    name,
-                    &mut hsv[index],
-                    range,
-                    unit,
-                    theme,
-                );
-            }
-            if changed {
-                settings.hue = hsv[0];
-                next = Some(sue_wm::rgb_of([hsv[0], hsv[1] / 100.0, hsv[2] / 100.0]));
-            }
-            ui.add_space(theme.space(Space::S4));
-            caption(ui, &tr!("color-mode-rgb"), theme);
-            let names = [tr!("color-r"), tr!("color-g"), tr!("color-b")];
-            let mut changed = false;
-            for (index, name) in names.iter().enumerate() {
-                changed |= number(
-                    ui,
-                    &format!("sue-paint-rgb-{index}"),
-                    name,
-                    &mut channels[index],
-                    0.0..=255.0,
-                    "",
-                    theme,
-                );
-            }
-            if changed {
-                next = Some(channels.map(|value| value.round().clamp(0.0, 255.0) as u8));
-            }
-        });
-        ui.vertical(|ui| {
-            caption(ui, &tr!("color-mode-cmyk"), theme);
-            let names = [
-                tr!("color-c"),
-                tr!("color-m"),
-                tr!("color-y"),
-                tr!("color-k"),
-            ];
-            let mut changed = false;
-            for (index, name) in names.iter().enumerate() {
-                changed |= number(
-                    ui,
-                    &format!("sue-paint-cmyk-{index}"),
-                    name,
-                    &mut cmyk[index],
-                    0.0..=100.0,
-                    "%",
-                    theme,
-                );
-            }
-            if changed {
-                next = Some(rgb_of_cmyk(cmyk.map(|ink| ink / 100.0)));
-            }
-            ui.add_space(theme.space(Space::S4));
-            caption(ui, &tr!("color-mode-lab"), theme);
-            let names = [tr!("color-lab-l"), tr!("color-lab-a"), tr!("color-lab-b")];
-            let mut changed = false;
-            for (index, name) in names.iter().enumerate() {
-                let range = if index == 0 {
-                    0.0..=100.0
-                } else {
-                    -128.0..=127.0
-                };
-                changed |= number(
-                    ui,
-                    &format!("sue-paint-lab-{index}"),
-                    name,
-                    &mut lab[index],
-                    range,
-                    "",
-                    theme,
-                );
-            }
-            if changed {
-                next = Some(rgb_of_lab(lab));
-            }
-        });
-        if let Some(rgb) = next {
-            let hue = settings.hue;
-            settings.set(rgb);
-            // A hue typed in stays, even where the color it gives is gray.
-            if sue_wm::hsv_of(rgb)[1] <= 0.0 {
-                settings.hue = hue;
-            }
-        }
-    });
-    accept_cancel(ui, &tr!("ok"), theme)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -961,24 +722,6 @@ mod tests {
         for rgb in [[12, 200, 99], [255, 128, 0], [1, 2, 3], [250, 250, 251]] {
             assert_eq!(rgb_of_cmyk(cmyk_of(rgb)), rgb);
         }
-    }
-
-    #[test]
-    fn lab_matches_known_values_and_round_trips() {
-        let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.05);
-        assert!(close(lab_of([255, 255, 255]), [100.0, 0.0, 0.0]));
-        assert!(close(lab_of([0, 0, 0]), [0.0, 0.0, 0.0]));
-        // sRGB red under D65.
-        assert!(
-            close(lab_of([255, 0, 0]), [53.24, 80.09, 67.20]),
-            "{:?}",
-            lab_of([255, 0, 0])
-        );
-        for rgb in [[12, 200, 99], [255, 128, 0], [1, 2, 3], [90, 30, 200]] {
-            assert_eq!(rgb_of_lab(lab_of(rgb)), rgb);
-        }
-        // Out of sRGB, clipped rather than wrapped.
-        assert_eq!(rgb_of_lab([50.0, 127.0, -128.0])[1], 0);
     }
 
     #[test]

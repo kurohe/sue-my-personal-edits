@@ -14,7 +14,6 @@ autotests = false
 
 [dependencies]
 egui.workspace = true
-sue-ai.workspace = true
 sue-brush.workspace = true
 sue-core.workspace = true
 sue-lang.workspace = true
@@ -32,4 +31,3 @@ workspace = true
 [dev-dependencies]
 # Only the golden file generator uses it, to make a Sue Writer project
 # the way Sue Writer does.
-sue-writer.workspace = true

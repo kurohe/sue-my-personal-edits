@@ -762,7 +762,7 @@ impl SuePaint {
             note_mark(ui.ctx(), &format!("light.corner.{corner}"), *at);
         }
         note_mark(ui.ctx(), "light.stalk", stalk);
-        let middle = crate::transform::middle(&quad);
+        let middle = crate::transform_ui::middle(&quad);
         // Its centre of rotation, which a drag moves (the box's middle at
         // first, and it goes along when the box moves); while the box turns
         // it stays where it was.
@@ -771,7 +771,7 @@ impl SuePaint {
                 grip: FrameGrip::Turn,
                 quad,
                 ..
-            }) => crate::transform::middle(quad),
+            }) => crate::transform_ui::middle(quad),
             _ => middle,
         };
         let centre = view.to_screen(
@@ -878,7 +878,7 @@ impl SuePaint {
         let (from, stalk) = crate::transform_ui::stalk_of(&shown, marks::STALK);
         marks::stalk(&painter, from, stalk, grip == Some(FrameGrip::Turn), theme);
         note_mark(ui.ctx(), "keyed.stalk", stalk);
-        let middle = crate::transform::middle(&quad);
+        let middle = crate::transform_ui::middle(&quad);
         let _ = pose;
         marks::pivot(
             &painter,

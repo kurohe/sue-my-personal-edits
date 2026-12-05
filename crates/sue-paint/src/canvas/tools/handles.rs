@@ -19,7 +19,7 @@ impl SuePaint {
         arena: &sue_core::Arena,
     ) -> Option<(
         Vec<(sue_core::EntityId, crate::anim::Place)>,
-        crate::transform::Quad,
+        crate::transform_ui::Quad,
     )> {
         let mut layers = self
             .editing_cel(arena)
@@ -87,7 +87,7 @@ impl SuePaint {
     ) -> Option<(
         sue_core::EntityId,
         crate::anim::motion::Pose,
-        crate::transform::Quad,
+        crate::transform_ui::Quad,
         [u32; 2],
     )> {
         if self.toolbox.tool() != crate::tools::Tool::Operation || self.light_tool {
@@ -189,7 +189,7 @@ impl SuePaint {
         else {
             return;
         };
-        let middle = crate::transform::middle(quad);
+        let middle = crate::transform_ui::middle(quad);
         let mut pose = *base;
         // A similarity about `about` (turned `degrees`, scaled `by`) laid
         // on how the layer stood.
@@ -216,7 +216,7 @@ impl SuePaint {
             }
             FrameGrip::Turn => {
                 let step = if shift { 15_f32.to_radians() } else { 0.0 };
-                let by = crate::transform::drag_angle(middle, *start, [p.x, p.y], step);
+                let by = crate::transform_ui::drag_angle(middle, *start, [p.x, p.y], step);
                 about(&mut pose, middle, by.to_degrees(), 1.0);
             }
             FrameGrip::Corner(_) | FrameGrip::Edge(_) => {
@@ -329,7 +329,7 @@ impl SuePaint {
         };
         let p = doc.view.to_picture(viewport, size, pos);
         let size = doc.compositor.display().1;
-        let middle = crate::transform::middle(quad);
+        let middle = crate::transform_ui::middle(quad);
         if *grip == FrameGrip::Centre {
             // The centre goes where the pen is; the layers stay.
             self.light_centre = [p.x - middle[0], p.y - middle[1]];
@@ -351,8 +351,12 @@ impl SuePaint {
                 }
                 FrameGrip::Turn => {
                     let step = if shift { 15_f32.to_radians() } else { 0.0 };
-                    let by =
-                        crate::transform::drag_angle(about, [start.x, start.y], [p.x, p.y], step);
+                    let by = crate::transform_ui::drag_angle(
+                        about,
+                        [start.x, start.y],
+                        [p.x, p.y],
+                        step,
+                    );
                     place.then(about, by.to_degrees(), 1.0, false, size)
                 }
                 FrameGrip::Corner(_) | FrameGrip::Edge(_) => {
@@ -388,12 +392,12 @@ impl SuePaint {
         // The centre of rotation: a turn keeps it where it is on the
         // canvas (the box turned about it), a scale keeps its place in the
         // box, a move takes it along.
-        let was = crate::transform::middle(&quad);
+        let was = crate::transform_ui::middle(&quad);
         let about = [was[0] + self.light_centre[0], was[1] + self.light_centre[1]];
         match grip {
             FrameGrip::Turn => {
                 if let Some((_, now)) = self.light_table_box(&cx.world.arena) {
-                    let now = crate::transform::middle(&now);
+                    let now = crate::transform_ui::middle(&now);
                     self.light_centre = [about[0] - now[0], about[1] - now[1]];
                 }
             }
@@ -636,7 +640,7 @@ impl SuePaint {
             FrameGrip::Turn => {
                 let step = if shift { 15_f32.to_radians() } else { 0.0 };
                 camera.angle =
-                    base.angle + crate::transform::drag_angle(center, start, [p.x, p.y], step);
+                    base.angle + crate::transform_ui::drag_angle(center, start, [p.x, p.y], step);
             }
             FrameGrip::Corner(_) | FrameGrip::Edge(_) => {
                 // A bigger frame sees more: the camera zooms out.
