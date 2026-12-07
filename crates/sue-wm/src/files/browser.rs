@@ -490,13 +490,16 @@ pub fn browse(
                 }));
             }
         }
-        let text = if state.armed {
-            tr!("start-really-remove")
-        } else {
-            tr!("start-remove-from-list")
-        };
-        let remove = page::action(ui, Icon::Delete, &text, some, state.armed, theme)
-            .on_hover_text(tr!("start-remove-hint"));
+        // Unsaved work is thrown away, not just forgotten, so it says so.
+        let kept = !chosen.is_empty()
+            && chosen
+                .iter()
+                .all(|item| matches!(item.key, ProjectKey::Kept(_)));
+        let text = remove_text(kept, state.armed);
+        let mut remove = page::action(ui, Icon::Delete, &text, some, state.armed, theme);
+        if !kept {
+            remove = remove.on_hover_text(tr!("start-remove-hint"));
+        }
         if remove.clicked() {
             if state.armed {
                 for item in &chosen {
@@ -629,6 +632,18 @@ pub fn browse(
         }
     }
     events
+}
+
+/// The words of the button that takes work off the browser: kept (unsaved)
+/// work is discarded, anything else is only taken off the list. `armed`
+/// once it was clicked and asks again.
+fn remove_text(kept: bool, armed: bool) -> String {
+    match (kept, armed) {
+        (true, false) => tr!("start-discard"),
+        (true, true) => tr!("start-really-discard"),
+        (false, false) => tr!("start-remove-from-list"),
+        (false, true) => tr!("start-really-remove"),
+    }
 }
 
 /// What a click on a card of [`cards`] asks for.
@@ -932,15 +947,13 @@ pub fn project_popup(
             ];
             page::group(ui, &rows, theme);
             page::gap(ui);
-            let text = match (item.kind, was_armed) {
-                (Type::Unsaved, false) => tr!("start-discard"),
-                (Type::Unsaved, true) => tr!("start-really-discard"),
-                (_, false) => tr!("start-remove-from-list"),
-                (_, true) => tr!("start-really-remove"),
-            };
-            let rows =
-                [Row::new(Some(Icon::Delete), text, Trailing::None)
-                    .detail(tr!("start-remove-hint"))];
+            let kept = matches!(item.key, ProjectKey::Kept(_));
+            let text = remove_text(kept, was_armed);
+            let mut row = Row::new(Some(Icon::Delete), text, Trailing::None);
+            if !kept {
+                row = row.detail(tr!("start-remove-hint"));
+            }
+            let rows = [row];
             if page::group(ui, &rows, theme).is_some() {
                 if was_armed {
                     forget(item, cx);

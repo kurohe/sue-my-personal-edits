@@ -71,13 +71,7 @@ fn can_redo(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
 
 /// Edit, Undo and Edit, Redo: the words being typed are kept first.
 fn step_history(cx: &mut AppletContext<'_>, redo: bool) {
-    cx.typing.flush(cx.history);
-    let result = if redo {
-        cx.history.redo(cx.world)
-    } else {
-        cx.history.undo(cx.world)
-    };
-    if let Err(error) = result {
+    if let Err(error) = cx.undo(redo) {
         cx.fail(tr!("undo-failed", error = error));
     }
 }
