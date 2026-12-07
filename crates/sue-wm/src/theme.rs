@@ -98,12 +98,6 @@ pub const COLOR_KEYS: [&str; 13] = [
     "shadow",
 ];
 
-/// What a studio's `<section>.theme` may say besides a preset's id.
-pub const STUDIO_THEME_SUE: &str = "sue-theme";
-
-/// A studio's own colors, in `<section>_colors`.
-pub const STUDIO_THEME_CUSTOM: &str = "custom";
-
 impl Theme {
     /// The color named by `key` (one of [`COLOR_KEYS`]).
     fn color_mut(&mut self, key: &str) -> Option<&mut Color32> {
@@ -160,15 +154,8 @@ impl Theme {
     /// own colors in `<section>_colors`. A studio with no such setting
     /// wears this theme.
     #[must_use]
-    pub fn for_studio(&self, rice: &RiceSchema, section: &str, presets: &[ThemePreset]) -> Self {
-        match rice.get_str(&format!("{section}.theme")) {
-            None | Some(STUDIO_THEME_SUE) => self.clone(),
-            Some(STUDIO_THEME_CUSTOM) => self.with_colors_from(rice, &format!("{section}_colors")),
-            Some(id) => presets
-                .iter()
-                .find(|preset| preset.id == id)
-                .map_or_else(|| self.clone(), |preset| self.with_preset(preset)),
-        }
+    pub fn for_studio(&self, _rice: &RiceSchema, _section: &str, _presets: &[ThemePreset]) -> Self {
+        self.clone()
     }
 
     /// Reads the theme from `rice`, falling back to the shipped defaults for
@@ -536,66 +523,12 @@ mod tests {
     }
 
     #[test]
-    fn studios_wear_a_preset_sues_theme_or_their_own_colors() {
+    fn studios_follow_sues_theme() {
         let mut rice = RiceSchema::parse(sue_rice::DEFAULT_RICE).unwrap();
         crate::register_rice(&mut rice).unwrap();
         let presets = sue_rice::builtin_presets();
         let sue = Theme::from_rice(&rice);
-        // Sue Paint ships in its own Gray, as Clip Studio Paint does.
-        assert_eq!(rice.get_str("sue_paint.theme"), Some("gray"));
-        assert_ne!(sue.for_studio(&rice, "sue_paint", &presets), sue);
-        // Follow Sue's theme wears Sue's.
-        rice.set(
-            "sue_paint.theme",
-            sue_rice::RiceValue::Text(STUDIO_THEME_SUE.to_owned()),
-        )
-        .unwrap();
         assert_eq!(sue.for_studio(&rice, "sue_paint", &presets), sue);
-        // A preset it is set to wears that preset's colors only.
-        rice.set(
-            "sue_paint.theme",
-            sue_rice::RiceValue::Text("gray".to_owned()),
-        )
-        .unwrap();
-        let paint = sue.for_studio(&rice, "sue_paint", &presets);
-        assert_eq!(paint.panel, Color32::from_gray(0x3a));
-        assert_eq!(paint.padding, sue.padding, "only the colors change");
-        // A studio with no theme setting wears Sue's.
-        assert_eq!(sue.for_studio(&rice, "no_such_studio", &presets), sue);
-        // Sue theme follows Sue's colors, even after they change.
-        rice.set(
-            "sue_paint.theme",
-            sue_rice::RiceValue::Text(STUDIO_THEME_SUE.to_owned()),
-        )
-        .unwrap();
-        rice.set(
-            "colors.panel",
-            sue_rice::RiceValue::Color("#202020".parse().unwrap()),
-        )
-        .unwrap();
-        let synced = Theme::from_rice(&rice);
-        assert_eq!(
-            synced.for_studio(&rice, "sue_paint", &presets).panel,
-            Color32::from_gray(0x20)
-        );
-        // Custom reads the studio's own section.
-        rice.set(
-            "sue_paint.theme",
-            sue_rice::RiceValue::Text(STUDIO_THEME_CUSTOM.to_owned()),
-        )
-        .unwrap();
-        rice.set(
-            "sue_paint_colors.panel",
-            sue_rice::RiceValue::Color("#123456".parse().unwrap()),
-        )
-        .unwrap();
-        let custom = synced.for_studio(&rice, "sue_paint", &presets);
-        assert_eq!(custom.panel, Color32::from_rgb(0x12, 0x34, 0x56));
-        assert_eq!(
-            custom.text,
-            Color32::from_gray(0xe6),
-            "the rest of the custom colors"
-        );
     }
 
     #[test]

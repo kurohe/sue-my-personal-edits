@@ -9,8 +9,8 @@
 use crate::{DEFAULT_RICE, RiceError, RiceSchema, RiceValue};
 
 /// The format of [`DEFAULT_RICE`], declared in its header as
-/// `# sue-rice format 8`.
-pub const RICE_FORMAT: u32 = 8;
+/// `# sue-rice format 9`.
+pub const RICE_FORMAT: u32 = 9;
 
 const MARKER: &str = "# sue-rice format ";
 
@@ -23,6 +23,7 @@ const HISTORY: &[(u32, &str)] = &[
     (5, include_str!("../rice/history/v5.suerice")),
     (6, include_str!("../rice/history/v6.suerice")),
     (7, include_str!("../rice/history/v7.suerice")),
+    (8, include_str!("../rice/history/v8.suerice")),
 ];
 
 /// The theme presets as they shipped from format 3 to format 6, by id.
@@ -627,42 +628,6 @@ mod tests {
         assert!(migration.restyled.is_empty(), "{:?}", migration.restyled);
         let schema = RiceSchema::parse(&migration.text).unwrap();
         assert_eq!(schema.get("colors.muted").unwrap().to_string(), "#777777");
-    }
-
-    /// Sue Paint's Custom colors start as the Gray theme. Before format 7
-    /// they started as the old Gray, with its hard to read secondary text;
-    /// a file that never changed them takes Gray's as it ships now, and a
-    /// color someone picked stays.
-    #[test]
-    fn sue_paints_custom_colors_leave_the_old_gray() {
-        let gray = crate::builtin_presets()
-            .into_iter()
-            .find(|preset| preset.id == "gray")
-            .unwrap();
-        let now = RiceSchema::parse(DEFAULT_RICE).unwrap();
-        for (path, value) in &gray.values {
-            let own = path.replace("colors.", "sue_paint_colors.");
-            assert_eq!(now.get(&own).as_ref(), Some(value), "{own} starts as Gray");
-        }
-        let old = RiceSchema::parse(V6).unwrap();
-        assert_eq!(
-            old.get("sue_paint_colors.muted").unwrap().to_string(),
-            "#a4a4a4"
-        );
-        let migration = migrate(V6).unwrap().unwrap();
-        let schema = RiceSchema::parse(&migration.text).unwrap();
-        assert_eq!(
-            schema.get("sue_paint_colors.muted").unwrap().to_string(),
-            "#c4c4c4"
-        );
-        let picked = V6.replacen("muted = \"#a4a4a4\"", "muted = \"#b5b5b5\"", 1);
-        assert_ne!(picked, V6);
-        let migration = migrate(&picked).unwrap().unwrap();
-        let schema = RiceSchema::parse(&migration.text).unwrap();
-        assert_eq!(
-            schema.get("sue_paint_colors.muted").unwrap().to_string(),
-            "#b5b5b5"
-        );
     }
 
     #[test]

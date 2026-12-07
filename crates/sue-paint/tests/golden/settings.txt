@@ -12,7 +12,6 @@ sue_paint.save_format	sue
 sue_paint.touch_mode	studio
 sue_paint.custom_key_1	view.fit
 sue_paint.custom_key_7	layer.merge_down
-sue_paint.theme	paper
 sue_paint.pen_pressure	0,0 0.3,0.6 0.7,0.9 1,1
 sue_paint.shift_line	false
 sue_paint.remember_layout	false

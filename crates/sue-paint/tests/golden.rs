@@ -3163,7 +3163,6 @@ fn generate_the_settings() {
         ("sue_paint.dpi", RiceValue::Int(350)),
         ("sue_paint.save_format", text("sue")),
         ("sue_paint.touch_mode", text("studio")),
-        ("sue_paint.theme", text("paper")),
         ("sue_paint.remember_layout", RiceValue::Bool(false)),
         ("sue_paint.shift_line", RiceValue::Bool(false)),
         // Studio Mode's keys T1 and T7.

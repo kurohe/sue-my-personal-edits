@@ -1200,7 +1200,6 @@ impl Shell {
     fn page_theme(&self, id: &AppletId, rice: &RiceSchema, theme: &Theme) -> Theme {
         let section = id.as_str().replace('-', "_");
         theme
-            .for_studio(rice, &section, &self.presets)
             .with_density_from(rice, &section)
     }
 

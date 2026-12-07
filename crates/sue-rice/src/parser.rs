@@ -1,4 +1,17 @@
-//! Line-oriented syntax for the `.suerice` TOML subset and its metadata comments.
+//! Line-oriented syntax of `.suerice` files and their metadata comments.
+//!
+//! A `.suerice` file is CSS-shaped: a block per table, `key: value;` per
+//! setting, and `/* ... */` comments, the trailing one carrying the metadata.
+//!
+//! ```text
+//! colors {
+//!   void: "#0a0a0a";   /* [min..max] {a|b} @tag Description */
+//! }
+//! ```
+//!
+//! Files written by earlier releases used a TOML subset (`[table]`,
+//! `key = value  # comment`). They are only read, never written: the
+//! writer always emits CSS, and [`crate::migrate`] brings them over.
 
 use std::ops::Range;
 
@@ -75,12 +88,84 @@ fn syntax(line: usize, message: impl Into<String>) -> RiceError {
     }
 }
 
+/// `true` when `source` is written in the CSS shape: its first line that is
+/// neither blank nor a comment opens a block. An empty file is CSS too, so a
+/// new file is.
+pub(crate) fn is_css(source: &str) -> bool {
+    source
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with("/*"))
+        .is_none_or(|line| line.ends_with('{'))
+}
+
+/// The text inside a one-line `/* ... */` comment.
+fn block_comment(trimmed: &str, line: usize) -> Result<&str, RiceError> {
+    trimmed
+        .strip_prefix("/*")
+        .and_then(|rest| rest.strip_suffix("*/"))
+        .ok_or_else(|| syntax(line, "a comment must close on the line it opens"))
+}
+
 /// Parses one line. `line` is the 1-based line number, used in errors.
 pub(crate) fn parse_line(raw: &str, line: usize) -> Result<Line, RiceError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.starts_with('#') {
         return Ok(Line::Blank);
     }
+    if trimmed.starts_with("/*") {
+        block_comment(trimmed, line)?;
+        return Ok(Line::Blank);
+    }
+    if trimmed == "}" {
+        return Ok(Line::Blank);
+    }
+    if let Some(head) = trimmed.strip_suffix('{') {
+        return Ok(Line::Section(normalize_key(head.trim(), line)?));
+    }
+    // `key: value;` is CSS, `key = value` the older TOML; whichever of the
+    // two separators comes first tells them apart (a value may hold the other).
+    let css = match (raw.find(':'), raw.find('=')) {
+        (Some(colon), Some(equals)) => colon < equals,
+        (Some(_), None) => true,
+        _ => false,
+    };
+    if css {
+        return parse_css_entry(raw, line);
+    }
+    parse_toml_line(raw, trimmed, line)
+}
+
+/// A `key: value; /* metadata description */` line.
+fn parse_css_entry(raw: &str, line: usize) -> Result<Line, RiceError> {
+    let colon = raw
+        .find(':')
+        .ok_or_else(|| syntax(line, "expected `key: value;`"))?;
+    let key = normalize_key(raw[..colon].trim(), line)?;
+    let after_colon = &raw[colon + 1..];
+    let value_start = colon + 1 + (after_colon.len() - after_colon.trim_start().len());
+    let (literal, value_len) = parse_value(&raw[value_start..], line)?;
+    let value_end = value_start + value_len;
+    let tail = raw[value_end..].trim();
+    let tail = tail
+        .strip_prefix(';')
+        .ok_or_else(|| syntax(line, "a value ends with `;`"))?
+        .trim();
+    let comment = if tail.is_empty() {
+        ""
+    } else {
+        block_comment(tail, line)?
+    };
+    Ok(Line::Entry(ParsedEntry {
+        key,
+        literal,
+        value_span: value_start..value_end,
+        metadata: parse_metadata(comment, line)?,
+    }))
+}
+
+/// A line of the older TOML subset.
+fn parse_toml_line(raw: &str, trimmed: &str, line: usize) -> Result<Line, RiceError> {
     if trimmed.starts_with("[[") {
         return Err(RiceError::Unsupported {
             line,
@@ -163,7 +248,7 @@ fn parse_value(rest: &str, line: usize) -> Result<(Literal, usize), RiceError> {
         Some('{') => Err(unsupported("inline tables")),
         Some(_) => {
             let end = rest
-                .find(|ch: char| ch == '#' || ch.is_whitespace())
+                .find(|ch: char| ch == '#' || ch == ';' || ch.is_whitespace())
                 .unwrap_or(rest.len());
             let literal = parse_bare(&rest[..end]).map_err(|problem| match problem {
                 BareProblem::Unsupported(feature) => unsupported(feature),

@@ -1,6 +1,7 @@
 //! # sue-rice: the introspective theme and settings engine
 //!
-//! Parses `.suerice` files (a TOML subset) and turns every key into a typed
+//! Parses `.suerice` files and `appearance.conf` (CSS-shaped; the older TOML
+//! subset still reads) and turns every key into a typed
 //! [`RiceParameter`], inferring sliders, toggles, color pickers, dropdowns,
 //! keybind recorders and shader pickers from the values and from inline
 //! metadata comments such as `# [0..64]`. [`SettingsTree::build`] produces the
@@ -30,12 +31,24 @@ pub use migrate::{Migration, RICE_FORMAT, format_of, migrate};
 pub use parameter::{RiceDeclaration, RiceParameter};
 pub use preset::{ThemePreset, builtin_presets};
 pub use profile::{FrameBudget, HardwareProfile};
-pub use schema::{RegisterOutcome, RiceEntry, RiceSchema, SetRiceValue, SetRiceValues};
+pub use schema::{
+    APPEARANCE_SECTIONS, RegisterOutcome, RiceEntry, RiceSchema, SetRiceValue, SetRiceValues,
+    split_appearance,
+};
 pub use value::{Keybind, Keybinds, Rgba, RiceValue};
 
 /// The rice Sue ships with. Its keys match the declarations of the engine
 /// crates (tested in `sue-wm`).
-pub const DEFAULT_RICE: &str = include_str!("../rice/default.suerice");
+pub const DEFAULT_RICE: &str = concat!(
+    include_str!("../rice/default.suerice"),
+    include_str!("../rice/appearance.conf")
+);
+
+/// The non-appearance half of [`DEFAULT_RICE`]: `default.suerice`.
+pub const DEFAULT_SETTINGS: &str = include_str!("../rice/default.suerice");
+
+/// The appearance half of [`DEFAULT_RICE`]: `appearance.conf`.
+pub const DEFAULT_APPEARANCE: &str = include_str!("../rice/appearance.conf");
 
 /// File extensions recognised as shader sources.
 pub const SHADER_EXTENSIONS: &[&str] = &[

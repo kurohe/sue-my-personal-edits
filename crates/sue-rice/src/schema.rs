@@ -97,18 +97,19 @@ impl RiceEntry {
         }
     }
 
-    /// The entry as a fresh `key = value  # metadata description` line.
+    /// The entry as a fresh `  key: value;  /* metadata description */` line.
+    /// (TOML write path removed; writer always emits CSS.)
     fn render(&self) -> String {
         let metadata = self.parameter.metadata();
         let comment: Vec<&str> = [metadata.as_str(), self.description.as_deref().unwrap_or("")]
             .into_iter()
             .filter(|part| !part.is_empty())
             .collect();
-        let line = format!("{} = {}", self.key, self.parameter.literal());
+        let line = format!("  {}: {};", self.key, self.parameter.literal());
         if comment.is_empty() {
             line
         } else {
-            format!("{line}  # {}", comment.join(" "))
+            format!("{line}  /* {} */", comment.join(" "))
         }
     }
 
@@ -132,8 +133,7 @@ impl RiceEntry {
             Origin::File {
                 state: LineState::Rewrite,
                 ..
-            }
-            | Origin::Registered => self.render(),
+            } | Origin::Registered => self.render(),
         }
     }
 }
@@ -569,11 +569,57 @@ impl RiceSchema {
             if !out.is_empty() && !out.ends_with("\n\n") {
                 out.push('\n');
             }
-            out.push_str(&format!("[{section}]\n"));
+            out.push_str(&format!("{section} {{\n"));
             emit(&mut out, group);
+            out.push_str("}\n");
         }
         out
     }
+}
+
+/// The tables that describe how Sue looks; they live in `appearance.conf`,
+/// every other table in `default.suerice`.
+pub const APPEARANCE_SECTIONS: &[&str] = &["motion", "layout", "colors", "typography"];
+
+/// The comment that opens `appearance.conf`.
+pub(crate) const APPEARANCE_HEADER: &str =
+    "# Sue appearance: colors, type, layout and motion (appearance.conf).\n# Read together with default.suerice; same syntax.\n";
+
+/// Splits CSS-shaped rice text into `(settings, appearance)`: the blocks named
+/// in [`APPEARANCE_SECTIONS`] go to the second file, the rest and the leading
+/// comments to the first. Reading both files back is concatenating them.
+#[must_use]
+pub fn split_appearance(text: &str) -> (String, String) {
+    let (mut settings, mut appearance) = (String::new(), String::new());
+    let (mut to_appearance, mut inside) = (false, false);
+    for raw in text.lines() {
+        if APPEARANCE_HEADER.lines().any(|header| header == raw) {
+            continue;
+        }
+        let trimmed = raw.trim();
+        if !inside
+            && !trimmed.starts_with("/*")
+            && !trimmed.starts_with('#')
+            && trimmed.ends_with('{')
+        {
+            to_appearance = APPEARANCE_SECTIONS.contains(&trimmed.trim_end_matches('{').trim());
+            inside = true;
+        }
+        let target = if to_appearance {
+            &mut appearance
+        } else {
+            &mut settings
+        };
+        target.push_str(raw);
+        target.push('\n');
+        if inside && trimmed == "}" {
+            inside = false;
+        }
+    }
+    if !appearance.is_empty() {
+        appearance.insert_str(0, APPEARANCE_HEADER);
+    }
+    (settings, appearance)
 }
 
 /// Sets one rice value as an undoable transaction: the bridge from a Settings
