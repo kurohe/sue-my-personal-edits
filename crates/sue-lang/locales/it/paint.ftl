@@ -1221,7 +1221,6 @@ height-of-new-illustrations-px = Altezza delle nuove illustrazioni (px)
 resolution-of-new-illustrations-dpi = Risoluzione delle nuove illustrazioni (dpi)
 sue-paints-colors-gray-sues-own = Colori di Sue Paint: Grigio, tema personale di Sue (lo segue), un predefinito o Personalizzato (sotto)
 pen-pressure-curve-every-tool-as = Curva di pressione della penna per ogni strumento, espressa come punti pressione,output (File, Impostazioni pressione penna la visualizza)
-what-does-canvas-file-modifier-key = Azione di { $name } sulla tela (File, Impostazioni tasti modificatori)
 no-colors-in-that-file = Nessun colore presente in quel file
 cannot-read-it = Impossibile leggerlo: { $error }
 gimp-palette = Tavolozza GIMP

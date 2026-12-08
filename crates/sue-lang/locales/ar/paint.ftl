@@ -1245,7 +1245,6 @@ height-of-new-illustrations-px = ارتفاع الرسومات التوضيحي�
 resolution-of-new-illustrations-dpi = دقة الرسومات التوضيحية الجديدة (نقطة/بوصة)
 sue-paints-colors-gray-sues-own = ألوان Sue Paint: رمادي، سمة Sue الخاصة (تتبعها)، مسبق الضبط، أو مخصص (أدناه)
 pen-pressure-curve-every-tool-as = منحنى ضغط القلم لكل أداة، كنقاط ضغط وإخراج (ملف، إعدادات ضغط القلم يرسمه)
-what-does-canvas-file-modifier-key = ما يفعله { $name } على لوحة الرسم (ملف، إعدادات المفاتيح المعدلة)
 no-colors-in-that-file = لا توجد ألوان في ذلك الملف
 cannot-read-it = يتعذر قراءته: { $error }
 gimp-palette = لوحة ألوان GIMP

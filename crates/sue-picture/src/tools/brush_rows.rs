@@ -107,7 +107,7 @@ pub struct PresetRows {
     /// The gap in pixels while the preset is [`Gap::Fixed`].
     pub fixed_gap: f32,
     /// The tip's pictures, by their shape numbers
-    /// (`crate::brush::legacy::shape`), when a person chose them; empty
+    /// (`crate::brush::shape`), when a person chose them; empty
     /// for the pictures the tip itself names.
     pub tips: Vec<u32>,
 }
@@ -339,7 +339,13 @@ mod tests {
     use super::*;
 
     fn mixing() -> BrushPreset {
-        let mut preset = BrushPreset::from_legacy_text("size=20;mix=0.6;spacing=0.1");
+        let mut preset = crate::brush::Tip {
+            size: 20.0,
+            mix: 0.6,
+            spacing: 0.1,
+            ..crate::brush::Tip::default()
+        }
+        .to_preset();
         preset.set(param::ANGLE, 10.0);
         preset
     }

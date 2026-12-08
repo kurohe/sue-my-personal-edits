@@ -1241,7 +1241,6 @@ height-of-new-illustrations-px = 新建插画高度 (px)
 resolution-of-new-illustrations-dpi = 新建插画分辨率 (dpi)
 sue-paints-colors-gray-sues-own = Sue Paint 配色：灰色、Sue 自带主题（跟随）、预设或自定义（如下）
 pen-pressure-curve-every-tool-as = 所有工具通用的笔压曲线，表示为 笔压,输出 坐标点（“文件” -> “调节笔压检知等级”中绘制）
-what-does-canvas-file-modifier-key = { $name } 在画布上的动作（“文件” -> “修饰键设置”）
 no-colors-in-that-file = 该文件中没有颜色
 cannot-read-it = 无法读取: { $error }
 gimp-palette = GIMP 色板

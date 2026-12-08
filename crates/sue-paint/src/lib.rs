@@ -73,7 +73,7 @@ pub mod view;
 // `crate::brush::Tip` and `sue_paint::composite::flatten` path working.
 pub use sue_picture::{
     anim, blend, brush, camera, color, colorize, composite, correct, decoration, doc, effects,
-    figure, fill, filters, gradient, gradient_map, hand_scan, manga, model3d, print, proof, psd_io,
+    figure, fill, filters, gradient, gradient_map, manga, model3d, print, proof, psd_io,
     quick, rulers, select, story, templates, three, timelapse, tools, vector, warp,
 };
 // Private in Sue Paint before the move, so private here still.
@@ -286,11 +286,6 @@ mod language_tests {
                 .map(|profile| profile.0.to_owned()),
         );
         names.extend(crate::dialogs::SIZES.iter().map(|size| size.0.to_owned()));
-        names.extend(
-            crate::dialogs::MODIFIERS
-                .iter()
-                .map(|modifier| modifier.1.to_owned()),
-        );
         for (what, how) in crate::dialogs::GESTURES {
             names.push(what.to_owned());
             names.push(how.to_owned());
@@ -313,11 +308,3 @@ mod language_tests {
         assert!(missing.is_empty(), "model.ftl lacks: {missing:?}");
     }
 }
-
-/// Old files still load: the golden files of `tests/golden` and the tests
-/// that read them. The file lives beside its fixtures and is compiled
-/// here, inside the crate, because half of what it loads is read by
-/// private code (`autotests` is off in Cargo.toml for that reason).
-#[cfg(test)]
-#[path = "../tests/golden.rs"]
-mod golden;

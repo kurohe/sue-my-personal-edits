@@ -23,7 +23,7 @@ use sue_core::{Arena, EntityId, PixelFormat, RasterTile2D};
 use sue_model::brush::{ContentHash, PictureRef, TipSource};
 use sue_model::{AttributeData, BrushPreset, Domain, Geometry, PrimKind, Response};
 
-use crate::brush::{Copy2D, Finish, SAME, Sample, Stroke, Tip, TipShape};
+use crate::brush::{Copy2D, Finish, SAME, Sample, Tip, TipShape};
 use crate::doc::Edit;
 
 /// The class of a vector layer.
@@ -161,51 +161,21 @@ pub const CONTROL: u8 = 1;
 pub const CORNER: u8 = 2;
 
 impl Line {
-    /// The line a finished `stroke` drew from `samples` (its samples
-    /// before it was finished).
-    #[must_use]
-    pub fn of(stroke: &Stroke, samples: Vec<Sample>, finish: Finish) -> Self {
-        let (color, sub) = stroke.colors();
-        Self {
-            samples,
-            tip: *stroke.tip(),
-            colors: [color, sub],
-            finish,
-            copies: stroke.copies().to_vec(),
-            marks: Vec::new(),
-            engine: None,
-        }
-    }
-
     /// Paints the line onto `raster`: a line of the brush engine through
-    /// [`sue_brush::replay`], to the bytes it was drawn with; a legacy
-    /// line through the frozen legacy engine. A line of an engine this
-    /// build does not know, or whose brush the layer lacks, paints
-    /// nothing.
+    /// [`sue_brush::replay`], to the bytes it was drawn with. A line
+    /// without an engine (drawn before it), of an engine this build does
+    /// not know, or whose brush the layer lacks, paints nothing.
     pub fn paint(&self, raster: &mut RasterTile2D) {
         if let Some(engine) = &self.engine {
             engine.paint(self, raster);
-            return;
         }
-        let mut stroke = Stroke::new(EntityId::NIL, self.tip, self.colors[0], false);
-        stroke.set_sub_color(self.colors[1]);
-        stroke.set_copies(self.copies.clone());
-        for sample in &self.samples {
-            stroke.set_speed(sample.speed);
-            stroke.set_tilt(sample.tilt);
-            stroke.set_lean(sample.lean);
-            stroke.set_shape(sample.width, sample.alpha);
-            stroke.to(raster, sample.at, sample.pressure, None);
-        }
-        stroke.end(raster, self.finish, None);
     }
 
     /// Paints the line onto `raster` (a raster layer: a figure tool's
     /// line), its transparent pixels kept so with `keep_alpha`, the paint
     /// only where `clip` lets it land (a selection). Answers the layer
-    /// pixels `[x0, y0, x1, y1]` it may have changed. A line of the legacy
-    /// engine paints as [`Self::paint`] does, and may have changed all of
-    /// them.
+    /// pixels `[x0, y0, x1, y1]` it may have changed. A line without an
+    /// engine paints nothing and changes none.
     pub fn paint_into(
         &self,
         raster: &mut RasterTile2D,
@@ -218,10 +188,7 @@ impl Line {
                 .into_iter()
                 .map(|r| [r.x0, r.y0, r.x1, r.y1])
                 .collect(),
-            None => {
-                self.paint(raster);
-                vec![[0, 0, raster.width() as i32, raster.height() as i32]]
-            }
+            None => Vec::new(),
         }
     }
 
@@ -1723,198 +1690,14 @@ fn named_hashes(preset: &BrushPreset) -> Vec<ContentHash> {
     out
 }
 
-// ----- Update lines to the new brush engine ----------------------------------------
-
-/// How many samples a legacy line dwells at its landing when it becomes
-/// a line of the brush engine, and how far apart in seconds: long enough
-/// for the engine's limit on how fast pressure rises (a full press in
-/// 10 ms) to let the first pressure through whole.
-const LANDING: usize = 3;
-const LANDING_STEP: f32 = 0.004;
-
-/// The time between two samples of a legacy line, which kept none: as
-/// long as its stored speed says the pen took over the distance, from a
-/// millisecond to a twentieth of a second.
-fn legacy_step(from: &Sample, to: &Sample) -> f32 {
-    let (dx, dy) = (to.at[0] - from.at[0], to.at[1] - from.at[1]);
-    let distance = (dx * dx + dy * dy).sqrt();
-    // The legacy speed is screen points a second over 2,000.
-    let speed = (0.5 * (from.speed + to.speed) * 2_000.0).max(40.0);
-    (distance / speed).clamp(0.001, 0.05)
-}
-
-/// The brush of the engine a legacy `tip` finished with `finish` is: its
-/// text read as a preset (`BrushPreset::from_legacy_text`), with its tip
-/// pictures kept by hash.
-fn legacy_brush(tip: &Tip, finish: Finish) -> LineBrush {
+/// The brush of the engine for `tip` finished with `finish`: its
+/// [`Tip::to_preset`], with its tip pictures kept by hash.
+fn brush_of(tip: &Tip, finish: Finish) -> LineBrush {
     let mut brush = crate::brush::engine::line_brush(tip, None);
     // The finish it was drawn with is the brush's in the engine.
     brush.preset.input.post_correction = finish.correction;
     brush.preset.input.flick = finish.flick.is_some();
     brush
-}
-
-/// The legacy `line` as a line of the brush engine: its brush read from
-/// its text (`BrushPreset::from_legacy_text`) with its tip pictures kept
-/// by hash, the pen's pressure and lean as it said them, time made from
-/// the speeds it kept, the pen dwelling a moment where it landed, a lift
-/// where it ended, and the seed the legacy
-/// engine took from its first place. `None` for a line already of the
-/// engine, or one with no samples.
-#[must_use]
-pub fn to_engine(line: &Line) -> Option<Line> {
-    if line.engine.is_some() || line.samples.is_empty() {
-        return None;
-    }
-    let brush = legacy_brush(&line.tip, line.finish);
-    // The legacy engine painted the first sample at its full pressure;
-    // the engine lets a landing's pressure rise over a few milliseconds
-    // (against spikes), so the pen dwells there that long first.
-    let mut samples = vec![line.samples[0]; LANDING];
-    samples.extend_from_slice(&line.samples);
-    let mut time = 0.0;
-    let mut pen = Vec::with_capacity(samples.len() + 1);
-    for (at, sample) in samples.iter().enumerate() {
-        if at > 0 {
-            time += if at <= LANDING {
-                LANDING_STEP
-            } else {
-                legacy_step(&samples[at - 1], sample)
-            };
-        }
-        let leaned = sample.lean != [0.0, 0.0];
-        pen.push(PenPart {
-            time,
-            pressure: Some(sample.pressure),
-            tilt: leaned.then_some(sample.lean),
-            twist: None,
-        });
-    }
-    // The lift, where the line ended.
-    let last = *samples.last()?;
-    samples.push(last);
-    pen.push(PenPart {
-        time: time + 0.004,
-        ..*pen.last()?
-    });
-    let first = samples[0].at;
-    let seed = u64::from((first[0].to_bits() ^ first[1].to_bits().rotate_left(16)) | 1);
-    let mut marks = line.marks.clone();
-    if !marks.is_empty() {
-        marks.splice(0..0, [0; LANDING]);
-        marks.push(0);
-    }
-    Some(Line {
-        samples,
-        marks,
-        engine: Some(EngineLine {
-            engine: replay::ENGINE,
-            seed,
-            brush_hash: brush.hash(),
-            brush: Some(Arc::new(brush)),
-            device: Device::Pen,
-            scale: 1.0,
-            curve: Response::LINEAR,
-            pen,
-        }),
-        ..line.clone()
-    })
-}
-
-/// "Update lines to the new brush engine": every legacy line of the
-/// vector `layer` becomes a line of the brush engine ([`to_engine`]) and
-/// the layer is painted again from its lines, as one step named `label`
-/// that undo takes back whole. `None` when the layer is not a vector
-/// layer or holds no legacy line.
-#[must_use]
-pub fn update_lines(arena: &mut Arena, layer: EntityId, label: &str) -> Option<Edit> {
-    relined(arena, layer, label, |before| {
-        if before.iter().all(|line| line.engine.is_some()) {
-            return None;
-        }
-        Some(
-            before
-                .iter()
-                .map(|line| to_engine(line).unwrap_or_else(|| line.clone()))
-                .collect(),
-        )
-    })
-}
-
-/// What [`update_lines_kept`] did: how many lines it updated, and how
-/// many legacy lines it left as they were because the engine cannot yet
-/// draw them as they look (a flick, or post correction).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Updated {
-    /// Lines now of the brush engine.
-    pub updated: usize,
-    /// Legacy lines left to the legacy engine.
-    pub kept: usize,
-}
-
-/// `true` when the brush engine draws `line` with everything the legacy
-/// engine gave it: engine 1 has no flick and no post correction, so a
-/// line finished with either would lose it.
-#[must_use]
-pub fn updates_unchanged(line: &Line) -> bool {
-    line.finish.flick.is_none() && line.finish.correction == 0
-}
-
-/// The menu's "Update Lines to New Brush Engine": [`update_lines`], but
-/// a legacy line that would lose its flick or its post correction stays
-/// a legacy line ([`updates_unchanged`]), so nothing a person drew
-/// changes how it ends or how smooth it is. `None` when there is
-/// nothing to update; else the step and what it did.
-#[must_use]
-pub fn update_lines_kept(
-    arena: &mut Arena,
-    layer: EntityId,
-    label: &str,
-) -> Option<(Edit, Updated)> {
-    let mut did = Updated::default();
-    let edit = relined(arena, layer, label, |before| {
-        let after: Vec<Line> = before
-            .iter()
-            .map(|line| {
-                if line.engine.is_some() {
-                    return line.clone();
-                }
-                if !updates_unchanged(line) {
-                    did.kept += 1;
-                    return line.clone();
-                }
-                match to_engine(line) {
-                    Some(updated) => {
-                        did.updated += 1;
-                        updated
-                    }
-                    None => line.clone(),
-                }
-            })
-            .collect();
-        (did.updated > 0).then_some(after)
-    });
-    edit.map(|edit| (edit, did))
-}
-
-/// How many legacy lines the vector `layer` holds, and how many of them
-/// [`update_lines_kept`] would leave as they are.
-#[must_use]
-pub fn legacy_lines(arena: &Arena, layer: EntityId) -> Updated {
-    let mut out = Updated::default();
-    if !is_vector(arena, layer) {
-        return out;
-    }
-    for line in lines(&geometry(arena, layer)) {
-        if line.engine.is_none() && !line.samples.is_empty() {
-            if updates_unchanged(&line) {
-                out.updated += 1;
-            } else {
-                out.kept += 1;
-            }
-        }
-    }
-    out
 }
 
 /// The lines of the vector `layer` changed by `change` (from the lines
@@ -1976,7 +1759,7 @@ const MIN_SIZE: f32 = 0.1;
 /// to `size`: its preset made again, its hash with it.
 fn rebrushed(engine: &mut EngineLine, tip: Option<&Tip>, finish: Finish, size: f32) {
     let mut brush = match (tip, &engine.brush) {
-        (Some(tip), _) => legacy_brush(tip, finish),
+        (Some(tip), _) => brush_of(tip, finish),
         (None, Some(brush)) => (**brush).clone(),
         // A brush the layer lacks paints nothing; nothing to resize.
         (None, None) => return,
@@ -2511,6 +2294,90 @@ mod tests {
         }
     }
 
+    /// How many samples a legacy line dwells at its landing when it becomes
+    /// a line of the brush engine, and how far apart in seconds: long enough
+    /// for the engine's limit on how fast pressure rises (a full press in
+    /// 10 ms) to let the first pressure through whole.
+    const LANDING: usize = 3;
+    const LANDING_STEP: f32 = 0.004;
+
+    /// The time between two samples of a legacy line, which kept none: as
+    /// long as its stored speed says the pen took over the distance, from a
+    /// millisecond to a twentieth of a second.
+    fn legacy_step(from: &Sample, to: &Sample) -> f32 {
+        let (dx, dy) = (to.at[0] - from.at[0], to.at[1] - from.at[1]);
+        let distance = (dx * dx + dy * dy).sqrt();
+        // The legacy speed is screen points a second over 2,000.
+        let speed = (0.5 * (from.speed + to.speed) * 2_000.0).max(40.0);
+        (distance / speed).clamp(0.001, 0.05)
+    }
+
+    /// The legacy `line` as a line of the brush engine: its brush made from
+    /// its tip ([`Tip::to_preset`]) with its tip pictures kept by hash, the
+    /// pen's pressure and lean as it said them, time made from
+    /// the speeds it kept, the pen dwelling a moment where it landed, a lift
+    /// where it ended, and the seed the legacy
+    /// engine took from its first place. `None` for a line already of the
+    /// engine, or one with no samples.
+    fn engine_of(line: &Line) -> Option<Line> {
+        if line.engine.is_some() || line.samples.is_empty() {
+            return None;
+        }
+        let brush = brush_of(&line.tip, line.finish);
+        // The legacy engine painted the first sample at its full pressure;
+        // the engine lets a landing's pressure rise over a few milliseconds
+        // (against spikes), so the pen dwells there that long first.
+        let mut samples = vec![line.samples[0]; LANDING];
+        samples.extend_from_slice(&line.samples);
+        let mut time = 0.0;
+        let mut pen = Vec::with_capacity(samples.len() + 1);
+        for (at, sample) in samples.iter().enumerate() {
+            if at > 0 {
+                time += if at <= LANDING {
+                    LANDING_STEP
+                } else {
+                    legacy_step(&samples[at - 1], sample)
+                };
+            }
+            let leaned = sample.lean != [0.0, 0.0];
+            pen.push(PenPart {
+                time,
+                pressure: Some(sample.pressure),
+                tilt: leaned.then_some(sample.lean),
+                twist: None,
+            });
+        }
+        // The lift, where the line ended.
+        let last = *samples.last()?;
+        samples.push(last);
+        pen.push(PenPart {
+            time: time + 0.004,
+            ..*pen.last()?
+        });
+        let first = samples[0].at;
+        let seed = u64::from((first[0].to_bits() ^ first[1].to_bits().rotate_left(16)) | 1);
+        let mut marks = line.marks.clone();
+        if !marks.is_empty() {
+            marks.splice(0..0, [0; LANDING]);
+            marks.push(0);
+        }
+        Some(Line {
+            samples,
+            marks,
+            engine: Some(EngineLine {
+                engine: replay::ENGINE,
+                seed,
+                brush_hash: brush.hash(),
+                brush: Some(Arc::new(brush)),
+                device: Device::Pen,
+                scale: 1.0,
+                curve: Response::LINEAR,
+                pen,
+            }),
+            ..line.clone()
+        })
+    }
+
     #[test]
     fn vector_lines_export_as_outlines_as_wide_as_drawn() {
         let mut thick = line([10.0, 20.0], [90.0, 20.0]);
@@ -2639,12 +2506,11 @@ mod tests {
     }
 
     #[test]
-    fn lines_keep_in_geometry_and_paint_again_exactly() {
-        // A stroke drawn live, and the same painted again from its line.
+    fn lines_keep_in_geometry() {
+        // The pen's lean is kept too, and the way it leans.
         let tip = Tip {
             size: 6.0,
             taper_end: 10.0,
-            // The pen's lean is kept too, and the way it leans.
             size_by: Dynamics {
                 tilt: true,
                 tilt_min: 0.5,
@@ -2653,22 +2519,32 @@ mod tests {
             follow_tilt: true,
             ..Tip::default()
         };
-        let mut live = RasterTile2D::new(64, 64, PixelFormat::Rgba8).unwrap();
-        let mut stroke = Stroke::new(EntityId::NIL, tip, [0.2, 0.1, 0.6], false);
-        for step in 0..12 {
-            stroke.set_speed(0.3);
-            stroke.set_tilt(step as f32 / 12.0);
-            stroke.set_lean([step as f32 / 24.0, -0.25]);
-            let x = 8.0 + step as f32 * 4.0;
-            stroke.to(&mut live, [x, 20.0 + (x * 0.2).sin() * 6.0], 0.8, None);
-        }
-        let samples = stroke.samples().to_vec();
-        let finish = Finish {
-            correction: 3,
-            flick: None,
+        let samples: Vec<Sample> = (0..12)
+            .map(|step| {
+                let x = 8.0 + step as f32 * 4.0;
+                Sample {
+                    at: [x, 20.0 + (x * 0.2).sin() * 6.0],
+                    pressure: 0.8,
+                    speed: 0.3,
+                    tilt: step as f32 / 12.0,
+                    lean: [step as f32 / 24.0, -0.25],
+                    width: 1.0,
+                    alpha: 1.0,
+                }
+            })
+            .collect();
+        let drawn = Line {
+            samples,
+            tip,
+            colors: [[0.2, 0.1, 0.6], [1.0, 1.0, 1.0]],
+            finish: Finish {
+                correction: 3,
+                flick: None,
+            },
+            copies: Vec::new(),
+            marks: Vec::new(),
+            engine: None,
         };
-        stroke.end(&mut live, finish, None);
-        let drawn = Line::of(&stroke, samples, finish);
         let dot = Line {
             samples: vec![Sample {
                 at: [50.0, 50.0],
@@ -2682,9 +2558,7 @@ mod tests {
             ..drawn.clone()
         };
         let kept = lines(&to_geometry(&[drawn.clone(), dot.clone()]));
-        assert_eq!(kept, vec![drawn.clone(), dot]);
-        let again = render(&[drawn], 64, 64).unwrap();
-        assert_eq!(again.bytes(), live.bytes(), "the same pixels");
+        assert_eq!(kept, vec![drawn, dot]);
     }
 
     #[test]
@@ -2744,27 +2618,6 @@ mod tests {
         (arena, layer)
     }
 
-    #[test]
-    fn the_golden_vector_lines_of_0_0_75_paint_again_to_their_pixels() {
-        // The decoration shapes are known from the moment the tools are.
-        let _ = crate::tools::Tool::Decoration.sub_tools();
-        let (arena, layer) = golden_layer();
-        assert_eq!(layer.to_string(), "1de746c6-556a-45f2-9839-f99d81f7ba24");
-        let lines = lines(&geometry(&arena, layer));
-        let counts: Vec<usize> = lines.iter().map(|line| line.samples.len()).collect();
-        assert_eq!(counts, [33, 33, 1, 13, 11]);
-        assert!(
-            lines.iter().all(|line| line.engine.is_none()),
-            "no engine attribute: every line is the legacy engine's"
-        );
-        // Painted again by the frozen legacy engine, the same pixels.
-        let stored = crate::doc::raster(&arena, layer).expect("its pixels");
-        let again = render(&lines, stored.width(), stored.height()).expect("painted again");
-        assert_eq!(again.bytes(), stored.bytes(), "the pixels Sue 0.0.75 saved");
-        // And kept again, the geometry is the one that was read.
-        assert_eq!(to_geometry(&lines), geometry(&arena, layer));
-    }
-
     /// The whole arena as the bytes of a `.sue` file.
     fn saved(arena: &sue_core::Arena) -> Vec<u8> {
         let mut file = sue_core::SueFile::new();
@@ -2780,85 +2633,19 @@ mod tests {
             .expect("its arena reads")
     }
 
-    /// With `SUE_PICTURE_SHOTS` set to a folder, `raster` over paper as
-    /// `name` there, four times as large, to be looked at.
-    fn shot(name: &str, raster: &RasterTile2D) {
-        let Some(dir) = std::env::var_os("SUE_PICTURE_SHOTS") else {
-            return;
-        };
-        let (w, h) = (raster.width(), raster.height());
-        let bytes = raster.bytes().expect("bytes");
-        let mut out = Vec::with_capacity((w * h * 64) as usize);
-        for y in 0..h * 4 {
-            for x in 0..w * 4 {
-                let i = (((y / 4) * w + x / 4) * 4) as usize;
-                let a = f32::from(bytes[i + 3]) / 255.0;
-                for (c, paper) in bytes[i..i + 3].iter().zip([250.0_f32, 248.0, 242.0]) {
-                    out.push((f32::from(*c) * a + paper * (1.0 - a) + 0.5) as u8);
-                }
-                out.push(255);
-            }
-        }
-        let png = sue_io::encode_png_rgba(w * 4, h * 4, &out).expect("a PNG");
-        std::fs::write(std::path::Path::new(&dir).join(name), png).expect("written");
-    }
-
-    #[test]
-    fn updating_the_golden_lines_to_the_new_engine_is_one_step_undo_takes_back() {
-        let _ = crate::tools::Tool::Decoration.sub_tools();
-        let (mut arena, layer) = golden_layer();
-        shot(
-            "golden-legacy.png",
-            crate::doc::raster(&arena, layer).unwrap(),
-        );
-        let before = saved(&arena);
-        let mut edit = update_lines(&mut arena, layer, "Update lines").expect("legacy lines");
-        let after = saved(&arena);
-        assert_ne!(after, before);
-        let updated = lines(&geometry(&arena, layer));
-        assert_eq!(updated.len(), 5);
-        assert!(updated.iter().all(|line| {
-            line.engine
-                .as_ref()
-                .is_some_and(|e| e.engine == replay::ENGINE && e.brush.is_some())
-        }));
-        // Every line gained its landing's dwell and its lift.
-        let counts: Vec<usize> = updated.iter().map(|line| line.samples.len()).collect();
-        assert_eq!(counts, [37, 37, 5, 17, 15]);
-        // The decoration line keeps its stars by hash, on the layer.
-        let star = updated[1].engine.as_ref().unwrap().brush.as_ref().unwrap();
-        assert!(matches!(
-            &star.preset.tip,
-            TipSource::Images { pictures, .. } if matches!(pictures[..], [PictureRef::Hash(_)])
-        ));
-        assert_eq!(star.pictures.len(), 1);
-        let pixels = crate::doc::raster(&arena, layer).unwrap().clone();
-        shot("golden-new-engine.png", &pixels);
-        assert!(
-            pixels
-                .bytes()
-                .unwrap()
-                .chunks(4)
-                .filter(|p| p[3] > 0)
-                .count()
-                > 900,
-            "the lines are painted"
-        );
-        // Nothing left to update.
-        assert!(update_lines(&mut arena, layer, "Update lines").is_none());
-        // Undo: the arena as it was, ids, geometry and pixels; redo: as
-        // it became.
-        edit.revert(&mut arena).expect("undone");
-        assert_eq!(saved(&arena), before, "undo takes the whole step back");
-        edit.apply(&mut arena).expect("redone");
-        assert_eq!(saved(&arena), after, "redo makes it again");
-    }
-
     #[test]
     fn a_line_of_the_new_engine_saved_and_opened_paints_the_same_bytes() {
         let _ = crate::tools::Tool::Decoration.sub_tools();
         let (mut arena, layer) = golden_layer();
-        let _ = update_lines(&mut arena, layer, "Update lines").expect("legacy lines");
+        let _ = relined(&mut arena, layer, "Engine lines", |lines| {
+            Some(
+                lines
+                    .iter()
+                    .map(|line| engine_of(line).unwrap_or_else(|| line.clone()))
+                    .collect(),
+            )
+        })
+        .expect("a vector layer");
         let painted = crate::doc::raster(&arena, layer).unwrap().clone();
         let kept = lines(&geometry(&arena, layer));
         // Saved as a file and opened again.
@@ -2895,8 +2682,8 @@ mod tests {
     #[test]
     fn the_vector_eraser_cuts_a_line_of_the_new_engine_where_the_pen_was() {
         let legacy = line([0.0, 50.0], [100.0, 50.0]);
-        let new = to_engine(&legacy).expect("a legacy line");
-        assert!(to_engine(&new).is_none(), "already the engine's");
+        let new = engine_of(&legacy).expect("a legacy line");
+        assert!(engine_of(&new).is_none(), "already the engine's");
         let pieces = erase(
             std::slice::from_ref(&new),
             [50.0, 50.0],
@@ -2937,7 +2724,7 @@ mod tests {
     fn a_line_whose_samples_a_tool_changed_still_paints() {
         // Correct Line knows nothing of the engine: it changes samples,
         // and what the pen said is made again from them.
-        let mut new = to_engine(&line([0.0, 20.0], [60.0, 20.0])).unwrap();
+        let mut new = engine_of(&line([0.0, 20.0], [60.0, 20.0])).unwrap();
         new.samples.insert(3, new.samples[3]);
         let engine = new.engine.as_ref().unwrap();
         let pen = engine.pen_for(&new.samples);
@@ -2946,40 +2733,6 @@ mod tests {
         let mut raster = RasterTile2D::new(64, 40, PixelFormat::Rgba8).unwrap();
         new.paint(&mut raster);
         assert!(raster.bytes().unwrap().chunks(4).any(|p| p[3] > 0));
-    }
-
-    #[test]
-    fn a_dot_updated_to_the_new_engine_stays_about_as_large() {
-        let dot = Line {
-            samples: vec![Sample {
-                at: [20.0, 20.0],
-                pressure: 0.8,
-                speed: 0.0,
-                tilt: 0.0,
-                lean: [0.0, 0.0],
-                width: 1.0,
-                alpha: 1.0,
-            }],
-            ..line([0.0, 0.0], [1.0, 0.0])
-        };
-        let mut dot = dot;
-        dot.tip.size = 10.0;
-        let inked = |line: &Line| {
-            let mut raster = RasterTile2D::new(40, 40, PixelFormat::Rgba8).unwrap();
-            line.paint(&mut raster);
-            raster
-                .bytes()
-                .unwrap()
-                .chunks(4)
-                .filter(|p| p[3] > 127)
-                .count()
-        };
-        let (old, new) = (inked(&dot), inked(&to_engine(&dot).unwrap()));
-        assert!(old > 20, "{old}");
-        assert!(
-            new * 10 >= old * 8 && new * 10 <= old * 12,
-            "legacy {old} pixels, new {new}"
-        );
     }
 
     // ----- Editing lines (P4-14) ---------------------------------------------------
@@ -3028,7 +2781,7 @@ mod tests {
 
     #[test]
     fn a_line_of_the_engine_resized_names_its_new_brush() {
-        let engine = to_engine(&line([0.0, 0.0], [30.0, 0.0])).expect("an engine line");
+        let engine = engine_of(&line([0.0, 0.0], [30.0, 0.0])).expect("an engine line");
         let old = engine.engine.clone().unwrap();
         let out = restyled(
             &[engine],
@@ -3114,14 +2867,14 @@ mod tests {
         assert_eq!(kept.tip, tip, "the sub tool's brush shape");
         let round = figure_line(&square, tip, [[0.2; 3], [1.0; 3]], false);
         assert!(round.marks.is_empty());
-        // It reads back as it was kept, and it paints.
+        // It reads back as it was kept, and, as a line of the engine, it paints.
         let read = lines(&to_geometry(std::slice::from_ref(&kept)));
         assert_eq!(read[0].samples, kept.samples);
         assert_eq!(read[0].marks, kept.marks);
         assert!((read[0].tip.size - 12.0).abs() < f32::EPSILON);
         assert!((read[0].tip.grain - 0.8).abs() < 1e-6);
         assert!(
-            render(&[kept], 20, 20)
+            render(&[engine_of(&kept).expect("a legacy line")], 20, 20)
                 .unwrap()
                 .bytes()
                 .unwrap()
@@ -3271,41 +3024,6 @@ mod tests {
         assert_eq!(out.len(), 1, "only the layer it touched");
         assert_eq!(out[0].0, a);
         assert!(out[0].1.is_empty());
-    }
-
-    #[test]
-    fn updating_keeps_lines_that_would_lose_their_flick_or_correction() {
-        let (mut arena, layer) = golden_layer();
-        // One line flicked and one post corrected, as people draw them.
-        let mut drawn = lines(&geometry(&arena, layer));
-        drawn[0].finish.flick = Some([400.0, 0.0]);
-        drawn[2].finish.correction = 3;
-        if let Ok(entity) = arena.get_by_id_mut(layer) {
-            entity.set_ext(Box::new(to_geometry(&drawn)));
-        }
-        let expected = Updated {
-            updated: drawn.iter().filter(|line| updates_unchanged(line)).count(),
-            kept: drawn.iter().filter(|line| !updates_unchanged(line)).count(),
-        };
-        assert!(expected.updated > 0 && expected.kept >= 2, "{expected:?}");
-        assert_eq!(legacy_lines(&arena, layer), expected);
-        let before = saved(&arena);
-        let (mut edit, did) = update_lines_kept(&mut arena, layer, "Update lines").expect("lines");
-        assert_eq!(did, expected);
-        let after = saved(&arena);
-        let now = lines(&geometry(&arena, layer));
-        assert!(now[0].engine.is_none() && now[0].finish.flick.is_some());
-        assert!(now[2].engine.is_none() && now[2].finish.correction == 3);
-        for (was, now) in drawn.iter().zip(&now) {
-            assert_eq!(now.engine.is_some(), updates_unchanged(was));
-        }
-        // Nothing left that it can update.
-        assert!(update_lines_kept(&mut arena, layer, "Update lines").is_none());
-        assert_eq!(legacy_lines(&arena, layer).updated, 0);
-        edit.revert(&mut arena).expect("undone");
-        assert_eq!(saved(&arena), before, "undo takes the whole step back");
-        edit.apply(&mut arena).expect("redone");
-        assert_eq!(saved(&arena), after, "redo makes it again");
     }
 
     #[test]

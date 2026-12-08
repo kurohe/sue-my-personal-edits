@@ -98,7 +98,6 @@ impl RiceEntry {
     }
 
     /// The entry as a fresh `  key: value;  /* metadata description */` line.
-    /// (TOML write path removed; writer always emits CSS.)
     fn render(&self) -> String {
         let metadata = self.parameter.metadata();
         let comment: Vec<&str> = [metadata.as_str(), self.description.as_deref().unwrap_or("")]
@@ -225,7 +224,7 @@ impl RiceSchema {
     /// Parses a `.suerice` document.
     ///
     /// # Errors
-    /// Syntax errors, unsupported TOML, metadata that does not fit its value,
+    /// Syntax errors, unsupported value forms, metadata that does not fit its value,
     /// and duplicate keys or tables, each with its line number. Out-of-range
     /// values are clamped and reported in [`diagnostics`](Self::diagnostics).
     pub fn parse(source: &str) -> Result<Self, RiceError> {
@@ -732,12 +731,14 @@ mod tests {
 
     const SAMPLE: &str = "\
 # Sample rice
-[layout]
-gap = 8            # [0..64] Space between panes
-corner_radius = 6.0 # [0.0..24.0]
+layout {
+  gap: 8;             /* [0..64] Space between panes */
+  corner_radius: 6.0; /* [0.0..24.0] */
+}
 
-[colors]
-accent = \"#c9a227\" # Focus ring
+colors {
+  accent: \"#c9a227\";  /* Focus ring */
+}
 ";
 
     #[test]
@@ -818,10 +819,10 @@ accent = \"#c9a227\" # Focus ring
             .set("colors.accent", RiceValue::Color(Rgba::new(1, 2, 3, 255)))
             .unwrap();
         let text = schema.to_suerice();
-        let gap_line = SAMPLE.lines().nth(2).unwrap().replacen("= 8", "= 12", 1);
+        let gap_line = SAMPLE.lines().nth(2).unwrap().replacen(": 8;", ": 12;", 1);
         assert!(text.contains(&format!("{gap_line}\n")), "{text}");
-        assert!(text.contains("accent = \"#010203\" # Focus ring\n"));
-        assert!(text.contains("corner_radius = 6.0 # [0.0..24.0]\n"));
+        assert!(text.contains("accent: \"#010203\";  /* Focus ring */\n"));
+        assert!(text.contains("corner_radius: 6.0; /* [0.0..24.0] */\n"));
         assert_eq!(schema.revision(), 2);
     }
 
@@ -845,14 +846,14 @@ accent = \"#c9a227\" # Focus ring
 
     #[test]
     fn out_of_range_file_values_are_clamped_with_diagnostics() {
-        let schema = RiceSchema::parse("[layout]\ngap = 900 # [0..64]\n").unwrap();
+        let schema = RiceSchema::parse("layout {\n  gap: 900; /* [0..64] */\n}\n").unwrap();
         assert_eq!(schema.get_i64("layout.gap"), Some(64));
         assert_eq!(schema.diagnostics()[0].line, Some(2));
     }
 
     #[test]
     fn registration_inserts_keeps_and_replaces() {
-        let mut schema = RiceSchema::parse("[layout]\ngap = 30 # [0..64]\nmode = 3\n").unwrap();
+        let mut schema = RiceSchema::parse("layout {\n  gap: 30; /* [0..64] */\n  mode: 3;\n}\n").unwrap();
         let gap = RiceDeclaration::new(
             "layout.gap",
             RiceParameter::IntRange {
@@ -905,8 +906,8 @@ accent = \"#c9a227\" # Focus ring
         let text = schema.to_suerice();
         assert_eq!(
             text,
-            "[layout]\ngap = 16  # [0..16] Gap\nmode = \"tiling\"  # {tiling|floating} Window mode\n\
-             border = 2  # [0..8] Border\n\n[hud]\nshow_fps = false  # FPS counter\n"
+            "layout {\n  gap: 16;  /* [0..16] Gap */\n  mode: \"tiling\";  /* {tiling|floating} Window mode */\n\
+             \x20 border: 2;  /* [0..8] Border */\n}\n\nhud {\n  show_fps: false;  /* FPS counter */\n}\n"
         );
         let reparsed = RiceSchema::parse(&text).unwrap();
         for entry in schema.entries() {
@@ -923,15 +924,15 @@ accent = \"#c9a227\" # Focus ring
     #[test]
     fn duplicate_keys_and_tables_report_lines() {
         assert_eq!(
-            RiceSchema::parse("[a]\nx = 1\nx = 2\n").unwrap_err(),
+            RiceSchema::parse("a {\n  x: 1;\n  x: 2;\n}\n").unwrap_err(),
             RiceError::Duplicate {
                 line: 3,
                 path: "a.x".into()
             }
         );
         assert!(matches!(
-            RiceSchema::parse("[a]\n[b]\n[a]\n"),
-            Err(RiceError::Duplicate { line: 3, .. })
+            RiceSchema::parse("a {\n}\nb {\n}\na {\n}\n"),
+            Err(RiceError::Duplicate { line: 5, .. })
         ));
     }
 
@@ -961,7 +962,7 @@ accent = \"#c9a227\" # Focus ring
 
     #[test]
     fn labels_are_humanized() {
-        let schema = RiceSchema::parse("[layout]\nleft_dock-width = 1\n").unwrap();
+        let schema = RiceSchema::parse("layout {\n  left_dock-width: 1;\n}\n").unwrap();
         assert_eq!(
             schema.entry("layout.left_dock-width").unwrap().label(),
             "Left dock width"

@@ -1,13 +1,13 @@
 //! A sub tool's brush on the brush engine (`sue-brush`): what every new
 //! stroke paints with.
 //!
-//! A sub tool keeps its brush as the legacy [`Tip`] the Tool Property
-//! palette edits. [`preset_of`] reads it as a [`BrushPreset`]: for a
-//! built-in sub tool whose tip is as Sue ships it, the built-in preset
-//! itself (with every paint behaviour the old text has no word for:
-//! spray, a dual brush, a watercolor edge); for a tip someone changed,
-//! the tip's text read as a preset, with what of the built-in the text
-//! says nothing of kept (`sue_brush::presets::keep_unsaid`).
+//! A sub tool keeps its brush as the [`Tip`] the Tool Property palette
+//! edits. [`preset_of`] reads it as a [`BrushPreset`]: for a built-in
+//! sub tool whose tip is as Sue ships it, the built-in preset itself
+//! (with every paint behaviour a tip has no field for: spray, a dual
+//! brush, a watercolor edge); for a tip someone changed, [`Tip::to_preset`],
+//! with what of the built-in the tip says nothing of kept
+//! (`sue_brush::presets::keep_unsaid`).
 //! [`line_brush`] adds the tip's pictures, kept by hash, so a stroke
 //! paints the same in any run and a vector line keeps what it needs to
 //! be painted again.
@@ -20,7 +20,7 @@ use sue_core::{EntityId, RasterTile2D};
 use sue_model::BrushPreset;
 use sue_model::brush::{PictureRef, TipSource};
 
-use super::legacy::Tip;
+use super::tip::Tip;
 use crate::vector::{BrushPicture, LineBrush};
 
 /// The built-in preset of tool `key` (`pen`, `pencil`, `brush`,
@@ -40,10 +40,10 @@ pub fn is_plain(preset: &BrushPreset) -> bool {
     sue_brush::worker::Brush::new(preset.clone(), [0.0; 3]).is_plain()
 }
 
-/// `preset` with what the legacy text cannot say left out, so two
-/// presets compare by what a tip holds.
+/// `preset` with what a tip cannot say left out, so two presets compare
+/// by what a tip holds.
 fn as_tip_says(preset: &BrushPreset) -> Vec<u8> {
-    let mut plain = BrushPreset::from_legacy_text(&sue_brush::presets::legacy_text(preset));
+    let mut plain = Tip::of_preset(preset).to_preset();
     plain.tip = TipSource::Round;
     plain.input = sue_model::brush::InputSettings::default();
     plain.to_bytes()
@@ -53,7 +53,7 @@ fn as_tip_says(preset: &BrushPreset) -> Vec<u8> {
 /// was made from (see the module).
 #[must_use]
 pub fn preset_of(tip: &Tip, base: Option<&BrushPreset>) -> BrushPreset {
-    let read = BrushPreset::from_legacy_text(&tip.to_text());
+    let read = tip.to_preset();
     let Some(base) = base else {
         return read;
     };
@@ -63,8 +63,8 @@ pub fn preset_of(tip: &Tip, base: Option<&BrushPreset>) -> BrushPreset {
         preset.tip = read.tip;
         return preset;
     }
-    // Changed: the tip's settings, and what of the built-in the tip's
-    // text has no word for (its behaviours, its paper's size and mode,
+    // Changed: the tip's settings, and what of the built-in the tip
+    // has no field for (its behaviours, its paper's size and mode,
     // how it mixes, its other bindings).
     sue_brush::presets::keep_unsaid(base, read)
 }
@@ -79,7 +79,7 @@ pub fn line_brush(tip: &Tip, base: Option<&BrushPreset>) -> LineBrush {
         let count = tip.shape_count.max(1);
         let mut kept = Vec::new();
         for id in tip.shape..tip.shape.saturating_add(count) {
-            if let Some(picture) = super::legacy::shape(id)
+            if let Some(picture) = super::tip::shape(id)
                 .as_deref()
                 .and_then(BrushPicture::of_shape)
             {
@@ -203,23 +203,16 @@ mod tests {
     fn a_changed_tip_keeps_the_behaviours_it_has_no_word_for() {
         let base = sue_brush::presets::builtin()
             .into_iter()
-            .find(|preset| {
-                preset
-                    .extra
-                    .iter()
-                    .any(|(key, _)| !key.starts_with(BrushPreset::LEGACY))
-            })
+            .find(|preset| !preset.extra.is_empty())
             .expect("a built-in brush with behaviours");
-        let mut tip = Tip::from_text(&sue_brush::presets::legacy_text(&base));
+        let mut tip = Tip::of_preset(&base);
         tip.size *= 2.0;
         let preset = preset_of(&tip, Some(&base));
         assert!(
             (preset.value(sue_model::brush::param::SIZE).unwrap_or(0.0) - tip.size).abs() < 1e-3
         );
         for (key, bytes) in &base.extra {
-            if !key.starts_with(BrushPreset::LEGACY) {
-                assert_eq!(preset.extra(key), Some(bytes.as_slice()), "{key} kept");
-            }
+            assert_eq!(preset.extra(key), Some(bytes.as_slice()), "{key} kept");
         }
     }
 }

@@ -33,8 +33,7 @@
 //! layer's pixels with the stroke on them. A stroke on a vector layer is
 //! kept as a line of the engine: its samples go through a recorder on the
 //! way to the worker, so the line paints again to the very bytes drawn.
-//! The legacy engine (`sue_picture::brush::legacy`) only paints old
-//! lines again.
+//! A line without an engine paints nothing.
 
 use std::sync::Arc;
 
@@ -348,9 +347,7 @@ fn round_of(preset: &BrushPreset) -> BrushPreset {
     preset.build_up = false;
     preset.blend = sue_model::BlendMode::Normal;
     preset.color = sue_model::brush::ColorJitter::default();
-    preset
-        .extra
-        .retain(|(key, _)| key.starts_with(BrushPreset::LEGACY));
+    preset.extra.clear();
     preset
 }
 

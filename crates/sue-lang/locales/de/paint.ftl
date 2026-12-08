@@ -1173,7 +1173,6 @@ height-of-new-illustrations-px = Höhe neuer Illustrationen (px)
 resolution-of-new-illustrations-dpi = Auflösung neuer Illustrationen (dpi)
 sue-paints-colors-gray-sues-own = Sue-Paint-Farben: Grau, Sue-Design (folgt Sue), Vorgabe oder eigene Farben unten
 pen-pressure-curve-every-tool-as = Stiftdruckkurve für alle Werkzeuge als Druck-Ausgabe-Punkte (Datei, Stiftdruckeinstellungen)
-what-does-canvas-file-modifier-key = Aktion von { $name } auf der Leinwand (Datei, Zusatztasteneinstellungen)
 no-colors-in-that-file = Diese Datei enthält keine Farben
 cannot-read-it = Konnte nicht gelesen werden: { $error }
 gimp-palette = GIMP-Palette

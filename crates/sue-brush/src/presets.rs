@@ -7,15 +7,12 @@
 //! name shown through the language database, and the group it is listed
 //! under in its tool. They are Sue's own: tuned by drawing, never made by
 //! running another program's brushes through an importer.
-//!
-//! Until the new engine paints on the canvas, the 0.0.75 engine paints
-//! with them through [`legacy_text`], the text that engine reads.
 
 use crate::paint::{field as paint_field, key as paint_key};
 use crate::texture::TextureMode;
 use sue_model::BrushPreset;
 use sue_model::brush::{
-    AntiAlias, Binding, BrushRegistry, EngineKind, Mixing, Pick, PictureRef, Spacing, TaperMode,
+    AntiAlias, Binding, BrushRegistry, EngineKind, Mixing, Pick, PictureRef, Spacing,
     Texture, TextureMode as ModelTextureMode, TextureSource, TipSource, input, param,
 };
 
@@ -84,8 +81,7 @@ pub fn of_tool(tool: &str) -> Vec<BrushPreset> {
 
 /// A preset being written: the brush model plus the 0.0.75 settings that
 /// the model keeps as bindings, a texture and a mixing, gathered until
-/// [`Self::done`] lays them out the way [`BrushPreset::from_legacy_text`]
-/// does.
+/// [`Self::done`] lays them out.
 struct Make {
     preset: BrushPreset,
     grain: f32,
@@ -366,9 +362,8 @@ impl Make {
         self
     }
 
-    /// The preset, laid out as [`BrushPreset::from_legacy_text`] lays out
-    /// the same settings: every parameter of 0.0.75 written, the bindings
-    /// in its order, the engine its rule picks.
+    /// The preset, laid out: every parameter of 0.0.75 written, the
+    /// bindings in its order, the engine its rule picks.
     fn done(self) -> BrushPreset {
         let mut preset = self.preset;
         let registry = BrushRegistry::standard();
@@ -1022,17 +1017,17 @@ fn legacy_says(binding: &Binding) -> bool {
     }
 }
 
-/// `read`, a tip read from its 0.0.75 text ([`BrushPreset::from_legacy_text`]),
-/// given back what `base` (the preset it was made from) holds and that
-/// text has no word for: the paint behaviours and their numbers, the
+/// `read`, the preset a tip says (`Tip::to_preset` of `sue-picture`),
+/// given back what `base` (the preset it was made from) holds and the
+/// tip has no field for: the paint behaviours and their numbers, the
 /// paper's choice, size, turn and mode, how the mixing carries, drags
-/// and softens, and the bindings of other parameters. What the text
-/// does say is the text's. So a person who changes a built-in brush's
+/// and softens, and the bindings of other parameters. What the tip
+/// does say is the tip's. So a person who changes a built-in brush's
 /// size keeps its paper, its watercolor edge and how it mixes.
 #[must_use]
 pub fn keep_unsaid(base: &BrushPreset, mut read: BrushPreset) -> BrushPreset {
     for (key, bytes) in &base.extra {
-        if read.extra(key).is_none() && !key.starts_with(BrushPreset::LEGACY) {
+        if read.extra(key).is_none() {
             read.extra.push((key.clone(), bytes.clone()));
         }
     }
@@ -1051,7 +1046,7 @@ pub fn keep_unsaid(base: &BrushPreset, mut read: BrushPreset) -> BrushPreset {
         mixing.pull = kept.pull;
         mixing.blur = kept.blur;
     }
-    // The old text has no word for a blender: it stays one.
+    // A tip has no field for a blender: it stays one.
     if matches!(base.engine, EngineKind::Blend(_)) {
         read.engine = base.engine.clone();
     }
@@ -1067,295 +1062,19 @@ pub fn keep_unsaid(base: &BrushPreset, mut read: BrushPreset) -> BrushPreset {
     read
 }
 
-/// `preset` as the text the 0.0.75 engine reads (`Tip::to_text` of
-/// `sue-picture`, `key=value` pairs joined by semicolons), every key in
-/// the order that engine writes them. [`BrushPreset::from_legacy_text`]
-/// reads it back. What the old engine has no word for is left out.
-#[must_use]
-pub fn legacy_text(preset: &BrushPreset) -> String {
-    let registry = BrushRegistry::standard();
-    let value = |key: &str| registry.value(preset, key).unwrap_or(0.0);
-    let flag = |on: bool| if on { "1" } else { "0" }.to_owned();
-    let legacy = |key: &str| {
-        preset
-            .extra(&format!("{}{key}", BrushPreset::LEGACY))
-            .and_then(|bytes| std::str::from_utf8(bytes).ok())
-    };
-    // A size binding to random that runs from 1 down is a jitter, not a
-    // dynamic of 0.0.75's own.
-    let jitter = |binding: &Binding| {
-        binding.param == param::SIZE
-            && binding.input == input::RANDOM
-            && binding.min == 1.0
-            && binding.max < 1.0
-    };
-    let find = |param: &str, input: &str| {
-        preset
-            .dynamics
-            .iter()
-            .find(|binding| binding.param == param && binding.input == input && !jitter(binding))
-    };
-    let added = |input: &str| {
-        preset.dynamics.iter().find(|binding| {
-            binding.param == param::ANGLE
-                && binding.input == input
-                && binding.combine == sue_model::brush::Combine::Add
-                && binding.on
-        })
-    };
-    let (shape, keep_colors, count) = match &preset.tip {
-        TipSource::Images {
-            pictures,
-            keep_colors,
-            ..
-        } => (
-            pictures.first().and_then(|picture| match picture {
-                PictureRef::Named(name) => Some(name.as_str()),
-                PictureRef::Hash(_) => None,
-            }),
-            *keep_colors,
-            pictures.len().max(1),
-        ),
-        TipSource::Round => (None, legacy("keep_colors") == Some("1"), 1),
-    };
-    let count = legacy("shape_count")
-        .and_then(|text| text.parse::<usize>().ok())
-        .unwrap_or(count);
-    let ribbon = preset.engine == EngineKind::Ribbon || legacy("ribbon") == Some("1");
-    let taper = &preset.taper;
-    let color = &preset.color;
-    let mut out: Vec<(String, String)> = vec![
-        ("size".into(), value(param::SIZE).to_string()),
-        ("opacity".into(), value(param::OPACITY).to_string()),
-        ("hardness".into(), value(param::HARDNESS).to_string()),
-        (
-            "aa".into(),
-            match preset.antialias {
-                AntiAlias::None => "0",
-                AntiAlias::Weak => "1",
-                AntiAlias::Medium => "2",
-                AntiAlias::Strong => "3",
-            }
-            .into(),
-        ),
-        ("spacing".into(), value(param::SPACING).to_string()),
-        ("build_up".into(), flag(preset.build_up)),
-        ("flow".into(), value(param::FLOW).to_string()),
-        (
-            "grain".into(),
-            if preset.texture.is_some() {
-                value(param::TEXTURE_STRENGTH)
-            } else {
-                0.0
-            }
-            .to_string(),
-        ),
-        ("screen_size".into(), flag(preset.size_on_screen)),
-        ("at_least_one".into(), flag(preset.min_width >= 1.0)),
-        ("eraser".into(), flag(preset.erase)),
-        ("taper_start".into(), taper.start.to_string()),
-        ("taper_end".into(), taper.end.to_string()),
-        (
-            "taper_mode".into(),
-            match taper.mode {
-                TaperMode::Length => "0",
-                TaperMode::Percent => "1",
-                TaperMode::Fade => "2",
-            }
-            .into(),
-        ),
-        ("taper_size".into(), flag(taper.size)),
-        ("taper_opacity".into(), flag(taper.opacity)),
-        ("taper_by_speed".into(), flag(taper.by_speed)),
-        (
-            "mix".into(),
-            preset.mix.map_or(0.0, |mix| mix.amount).to_string(),
-        ),
-        ("follow".into(), flag(added(input::DIRECTION).is_some())),
-        (
-            "follow_tilt".into(),
-            flag(added(input::TILT_DIRECTION).is_some()),
-        ),
-        ("angle".into(), value(param::ANGLE).to_string()),
-        ("scatter".into(), value(param::SCATTER).to_string()),
-        (
-            "size_jitter".into(),
-            preset
-                .dynamics
-                .iter()
-                .find(|binding| jitter(binding))
-                .map_or(0.0, |binding| {
-                    shortest(
-                        1.0 - binding.max,
-                        |jitter| 1.0 - jitter.min(1.0),
-                        binding.max,
-                    )
-                })
-                .to_string(),
-        ),
-        (
-            "turn_jitter".into(),
-            added(input::RANDOM)
-                .map_or(0.0, |binding| {
-                    shortest(
-                        binding.max / 180.0,
-                        |jitter| jitter.min(1.0) * 180.0,
-                        binding.max,
-                    )
-                })
-                .to_string(),
-        ),
-        ("ribbon".into(), flag(ribbon)),
-        ("keep_colors".into(), flag(keep_colors)),
-        ("shape_count".into(), count.to_string()),
-        ("jitter.tip".into(), flag(color.tip)),
-        ("jitter.hue".into(), color.hue.to_string()),
-        ("jitter.saturation".into(), color.saturation.to_string()),
-        ("jitter.value".into(), color.luminosity.to_string()),
-        ("jitter.sub".into(), color.sub.to_string()),
-        ("jitter.stroke".into(), flag(color.stroke)),
-        ("jitter.stroke_hue".into(), color.stroke_hue.to_string()),
-        (
-            "jitter.stroke_saturation".into(),
-            color.stroke_saturation.to_string(),
-        ),
-        (
-            "jitter.stroke_value".into(),
-            color.stroke_luminosity.to_string(),
-        ),
-    ];
-    for (name, param) in [("size_by", param::SIZE), ("opacity_by", param::OPACITY)] {
-        for (legacy, input) in [
-            ("pressure", input::PRESSURE),
-            ("velocity", input::SPEED),
-            ("tilt", input::TILT),
-            ("random", input::RANDOM),
-        ] {
-            let binding = find(param, input)
-                .filter(|binding| binding.combine != sue_model::brush::Combine::Add);
-            out.push((
-                format!("{name}.{legacy}"),
-                flag(binding.is_some_and(|binding| binding.on)),
-            ));
-            out.push((
-                format!("{name}.{legacy}_min"),
-                binding.map_or(0.0, |binding| binding.min).to_string(),
-            ));
-            if legacy != "random" {
-                out.push((
-                    format!("{name}.{legacy}_curve"),
-                    binding
-                        .map_or(sue_model::Response::LINEAR, |binding| binding.curve)
-                        .to_string(),
-                ));
-            }
-        }
-    }
-    if let Some(name) = shape {
-        out.push(("shape".into(), name.replace([';', '='], " ")));
-    }
-    out.iter()
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect::<Vec<_>>()
-        .join(";")
-}
-
-/// The number with the fewest decimals near `guess` that `rule` turns
-/// into exactly `target`, so a setting the old text held as `0.4` and
-/// the model as `1 - 0.4` reads `0.4` again; `guess` when none does.
-fn shortest(guess: f32, rule: impl Fn(f32) -> f32, target: f32) -> f32 {
-    (1..=9)
-        .map(|digits| {
-            // Tens multiplied, not the system's powi: the replay scan
-            // keeps system math out of sue-brush.
-            let scale = (0..digits).fold(1.0_f64, |scale, _| scale * 10.0);
-            ((f64::from(guess) * scale).round() / scale) as f32
-        })
-        .find(|candidate| rule(*candidate) == target)
-        .unwrap_or(guess)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The brush of every built-in sub tool of 0.0.75, as that Sue wrote
-    /// it (the golden file of package P0-4): tool, name, text.
-    const OLD: &str = include_str!("../../sue-paint/tests/golden/tips.txt");
-
-    /// The 0.0.75 label of each tool key.
-    fn label(tool: &str) -> &'static str {
-        match tool {
-            "pen" => "Pen",
-            "pencil" => "Sketch",
-            "brush" => "Brush",
-            "airbrush" => "Airbrush",
-            "decoration" => "Decoration",
-            "blend" => "Blend",
-            _ => "Eraser",
-        }
-    }
-
     #[test]
-    fn every_built_in_brush_paints_as_its_0_0_75_sub_tool_unless_retuned() {
-        let presets = builtin();
-        let mut matched = 0;
-        for line in OLD.lines() {
-            let mut parts = line.splitn(3, '\t');
-            let (Some(tool), Some(name), Some(text)) = (parts.next(), parts.next(), parts.next())
-            else {
-                panic!("not a line of tips.txt: {line}");
-            };
-            // P3-5 renamed two pens after Clip Studio Paint Ver. 4; their
-            // brushes are the same.
-            let name = match name {
-                "Real G-Pen" => "Grainy G-pen",
-                "Milli pen" => "Fineliner",
-                other => other,
-            };
-            let Some(preset) = presets
-                .iter()
-                .find(|preset| preset.name == name && tool_of(preset).map(label) == Some(tool))
-            else {
-                continue;
-            };
-            matched += 1;
-            if RETUNED.iter().any(|(id, _)| *id == preset.id) {
-                assert_ne!(legacy_text(preset), text, "{name} ({tool}) was retuned");
-                continue;
-            }
-            assert_eq!(legacy_text(preset), text, "{name} ({tool})");
-        }
-        assert_eq!(
-            matched + ADDED.len(),
-            presets.len(),
-            "every preset was a 0.0.75 brush, but those 0.0.8 adds"
-        );
-        for (id, why) in RETUNED.iter().chain(ADDED) {
-            assert!(find(id).is_some(), "{id}: {why}");
-        }
-    }
-
-    #[test]
-    fn the_legacy_text_reads_back_to_the_same_preset() {
-        for preset in builtin() {
-            let read = BrushPreset::from_legacy_text(&legacy_text(&preset));
-            let mut back = keep_unsaid(&preset, read);
-            back.id.clone_from(&preset.id);
-            back.name.clone_from(&preset.name);
-            back.group.clone_from(&preset.group);
-            back.input = preset.input;
-            assert_eq!(back, preset, "{}", preset.id);
-        }
-    }
-
-    #[test]
-    fn a_changed_tip_keeps_what_its_text_has_no_word_for() {
+    fn a_changed_tip_keeps_what_it_has_no_field_for() {
         let base = find("sue.brush.gouache").unwrap();
-        let mut read = BrushPreset::from_legacy_text(&legacy_text(&base));
+        // What a tip says of it: a size and how much it mixes.
+        let mut read = BrushPreset::new("gouache");
+        read.mix = base.mix.map(|mix| sue_model::brush::Mixing::new(mix.amount));
         read.set(param::SIZE, 120.0);
         let back = keep_unsaid(&base, read);
-        assert_eq!(back.value(param::SIZE), Some(120.0), "the text's own");
+        assert_eq!(back.value(param::SIZE), Some(120.0), "the tip's own");
         assert_eq!(back.mix, base.mix, "how it mixes");
         assert!(
             back.dynamics
@@ -1364,10 +1083,12 @@ mod tests {
             "the density of paint still follows pressure"
         );
         let crayon = find("sue.pencil.crayon").unwrap();
-        let back = keep_unsaid(
-            &crayon,
-            BrushPreset::from_legacy_text(&legacy_text(&crayon)),
-        );
+        let mut read = BrushPreset::new("crayon");
+        read.texture = crayon
+            .texture
+            .as_ref()
+            .map(|texture| sue_model::brush::Texture::new(texture.source.clone()));
+        let back = keep_unsaid(&crayon, read);
         assert_eq!(back.texture, crayon.texture, "its paper's size and mode");
         assert_eq!(
             back.extra(paint_field::TEXTURE_PAPER),

@@ -524,6 +524,13 @@ impl Settings {
         for card in &cards {
             let (press, radio) = card.show(ui, &theme);
             radios.push(radio);
+            if card.id.is_empty()
+                && ui.link(tr!("icons-tabler-credit")).clicked()
+                && let Err(error) =
+                    sue_platform::open_url("https://github.com/tabler/tabler-icons/blob/main/LICENSE")
+            {
+                state.message = Some(tr!("icons-failed", error = error.to_string()));
+            }
             ui.add_space(theme.space(Space::S3));
             let id = card.id.to_owned();
             // Anything else pressed takes back a Remove asked once.

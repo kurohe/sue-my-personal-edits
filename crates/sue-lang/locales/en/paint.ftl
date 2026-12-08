@@ -15,7 +15,6 @@ the-movie-has-no-frames = The movie has no frames
 the-picture-has-no-size = The picture has no size
 import-movie = Import Movie { $name }
 not-an-animation-folder = That folder is not an animation folder
-gather-cels-into-animation-folders = Gather Cels into Animation Folders
 only-cels-of-this-animation-folder = A track shows only the cels in its animation folder: move the layer into that folder first
 
 ## anim_ui.rs
@@ -1267,7 +1266,6 @@ height-of-new-illustrations-px = Height of new illustrations (px)
 resolution-of-new-illustrations-dpi = Resolution of new illustrations (dpi)
 sue-paints-colors-gray-sues-own = Sue Paint's colors: Gray, Sue's own theme (follows it), a preset, or Custom (below)
 pen-pressure-curve-every-tool-as = Pen pressure curve for every tool, as pressure,output points (File, Pen Pressure Settings draws it)
-what-does-canvas-file-modifier-key = What { $name } does on the canvas (File, Modifier Key Settings)
 no-colors-in-that-file = No colors in that file
 cannot-read-it = Cannot read it: { $error }
 gimp-palette = GIMP palette
@@ -2622,7 +2620,7 @@ scroll-left-and-right = Scroll left and right
 scroll-up-and-down = Scroll up and down
 space-and-drag = Space+drag
 ## Vector lines (P4-14): the Object tool's settings for picked lines,
-## figures on vector layers, Update Lines to New Brush Engine.
+## figures on vector layers.
 editing-vector = Editing vector
 lines-mode-hint = Scale keeps the box a box; Free transform moves each corner on its own
 adjust-line-thickness-when-scaling = Adjust line thickness when scaling
@@ -2640,11 +2638,6 @@ brush-shape-hint = Gives the picked lines the brush of a sub tool; each keeps it
 vector-magnet-hint = On a vector layer, a line you draw joins its ends to the ends of lines near them, or closes on its own start
 transform-lines = Transform Lines
 line-style = Line Style
-update-lines-to-new-brush-engine = Update Lines to New Brush Engine
-updated-lines = Updated { $updated } lines to the new brush engine. Undo takes it back.
-updated-lines-kept-some = Updated { $updated } lines to the new brush engine. { $kept } lines with a flick or post correction stay as they are, since the new engine cannot draw those yet.
-no-lines-updated-kept = Nothing was updated: the { $kept } lines left have a flick or post correction, which the new brush engine cannot draw yet.
-no-legacy-lines-to-update = Every line of this layer already uses the new brush engine.
 fill-up-to-vector-path = Fill up to vector path
 fill-up-to-vector-path-hint = Where the fill looks at vector layers, it stops at the middle of their lines, so no gap shows under them
 fill-up-to-vector-path-off-hint = Works when the fill refers to other layers: turn on Refer multiple above

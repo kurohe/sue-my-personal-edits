@@ -167,14 +167,6 @@ impl SuePaint {
         let now = cx.view.now;
         self.anim_ui.cels.next_frame();
         self.sound_export_ui(cx, ctx);
-        // An older project's cels go into their animation folders once a
-        // session (undo takes that back and it stays back).
-        if let Some(picture) = self.picture()
-            && self.gathered.insert(picture)
-            && let Some(edit) = anim::gather(&cx.world.arena, picture)
-        {
-            Self::apply(cx, edit);
-        }
         // The timeline's current track follows the layer picked: an
         // animation folder or one of its cels.
         if let Some((_, sequence, _)) = self.timeline_here(&cx.world.arena)

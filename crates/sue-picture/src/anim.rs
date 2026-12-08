@@ -1423,8 +1423,7 @@ pub fn set(picture: EntityId, sequence: Sequence, label: &str) -> Edit {
 // layers in it, by the same membership every layer folder uses
 // ([`crate::doc::MEMBER`]). Its timeline track names the folder by id
 // ([`TRACK_FOLDER`]). Projects saved before this (Sue 0.0.74) have tracks
-// without a folder and cels loose in the stack: they still play as they
-// did, and [`gather`] puts their cels into folders.
+// without a folder and cels loose in the stack.
 
 /// A layer folder that is an animation folder (`Bool`).
 pub const ANIMATION: &str = "folder.animation";
@@ -1744,72 +1743,6 @@ pub fn delete_folder(arena: &Arena, picture: EntityId, folder: EntityId) -> Edit
         }
     }
     edit
-}
-
-/// The edit that puts the cels of an older project's animation folders
-/// (tracks that name no folder, from Sue 0.0.74 and before) into layer
-/// folders of their own, as Clip Studio Paint keeps them: one animation
-/// folder a track, named as the track, right above its top cel, holding
-/// every cel its keys show that is in no folder yet. `None` when there is
-/// nothing to gather.
-#[must_use]
-pub fn gather(arena: &Arena, picture: EntityId) -> Option<Edit> {
-    let sequence = timeline(arena, picture)?;
-    let loose: Vec<usize> = folders(sequence)
-        .into_iter()
-        .filter(|index| {
-            track_folder(&sequence.tracks[*index])
-                .is_none_or(|folder| !is_animation_folder(arena, folder))
-        })
-        .collect();
-    if loose.is_empty() {
-        return None;
-    }
-    let stack = crate::doc::layers(arena, picture);
-    let mut top_key = stack.last().map(|info| info.order.clone());
-    let mut taken = HashSet::new();
-    let mut out = sequence.clone();
-    let mut edit = Edit::new(tr!("gather-cels-into-animation-folders"));
-    let mut found: Vec<(usize, Vec<&crate::doc::LayerInfo>)> = Vec::new();
-    for index in loose {
-        let keyed: HashSet<EntityId> = keys(&sequence.tracks[index], sequence.rate)
-            .into_iter()
-            .filter_map(|(_, cel)| cel)
-            .collect();
-        let cels: Vec<&crate::doc::LayerInfo> = stack
-            .iter()
-            .filter(|info| {
-                keyed.contains(&info.id)
-                    && !taken.contains(&info.id)
-                    && crate::doc::folder_of(arena, info.id).is_none()
-                    && !crate::doc::is_folder(arena, info.id)
-            })
-            .collect();
-        taken.extend(cels.iter().map(|info| info.id));
-        found.push((index, cels));
-    }
-    // Folders with cels first, so the empty ones go above them all.
-    found.sort_by_key(|(_, cels)| cels.is_empty());
-    for (index, cels) in found {
-        let track = &sequence.tracks[index];
-        // Right above its top cel, or on top of the stack.
-        let order = match cels.last() {
-            Some(top) => crate::doc::key_above(arena, picture, Some(top.id)),
-            None => OrderKey::between(top_key.as_ref(), None),
-        };
-        if top_key.as_ref().is_none_or(|top| order > *top) {
-            top_key = Some(order.clone());
-        }
-        let (spawn, folder) = spawn_folder(&track.name, order, picture);
-        edit = edit.then(spawn);
-        for cel in cels {
-            edit = edit.then(Relate::new(Relation::new(folder, MEMBER, cel.id)));
-        }
-        out.tracks[index]
-            .properties
-            .set(TRACK_FOLDER, Value::Entity(folder));
-    }
-    Some(edit.then(SetExtension::set(picture, out)))
 }
 
 /// How the layers look at `frame`, as [`view`] has it, with every cel of
@@ -2409,94 +2342,4 @@ mod tests {
         assert_eq!(state(&arena, picture), before);
     }
 
-    #[test]
-    fn projects_from_0_0_74_open_and_gather_their_cels() {
-        // Sue 0.0.74 kept an animation folder as a timeline track only,
-        // its cels loose in the layer stack.
-        let (mut arena, picture) = small_picture();
-        let (spawns, cels) = crate::doc::add_layers_pixels(
-            &arena,
-            picture,
-            None,
-            (1..=3)
-                .map(|n| {
-                    (
-                        n.to_string(),
-                        sue_core::RasterTile2D::new(4, 4, sue_core::PixelFormat::Rgba8).unwrap(),
-                    )
-                })
-                .collect(),
-        )
-        .unwrap();
-        let mut sequence = with_folder(
-            &with_folder(&Sequence::new(Rate::new(12, 1), MIX_RATE), "Body"),
-            "Empty",
-        );
-        for (frame, cel) in cels.iter().enumerate() {
-            sequence = assign(&sequence, 0, frame as u32 * 2, Some(*cel), picture, 6);
-        }
-        let mut old = Edit::new("0.0.74")
-            .then(SetExtension::set(picture, sequence))
-            .then(SetProperty::new(picture, LENGTH, 6_i64));
-        for spawn in spawns {
-            old = old.then(spawn);
-        }
-        old.apply(&mut arena).unwrap();
-        let mut file = sue_core::SueFile::new();
-        file.set_arena(&arena);
-        let mut loaded = sue_core::SueFile::from_bytes(&file.to_bytes())
-            .unwrap()
-            .arena(&sue_model::registry())
-            .unwrap();
-        // It opens and plays as it did.
-        let sequence = timeline(&loaded, picture).unwrap().clone();
-        assert!(
-            sequence
-                .tracks
-                .iter()
-                .all(|track| track_folder(track).is_none())
-        );
-        let played = |arena: &Arena, sequence: &Sequence| {
-            (0..6)
-                .map(|frame| {
-                    let mut hidden: Vec<EntityId> = view_in(arena, picture, sequence, frame, None)
-                        .hidden
-                        .into_iter()
-                        .collect();
-                    hidden.sort();
-                    hidden
-                })
-                .collect::<Vec<_>>()
-        };
-        let before_play = played(&loaded, &sequence);
-        let before = state(&loaded, picture);
-        // Gathered: one folder a track, named as it, holding its cels.
-        let mut gathered = gather(&loaded, picture).expect("something to gather");
-        gathered.apply(&mut loaded).unwrap();
-        let sequence = timeline(&loaded, picture).unwrap().clone();
-        let body = track_folder(&sequence.tracks[0]).unwrap();
-        let empty = track_folder(&sequence.tracks[1]).unwrap();
-        assert!(is_animation_folder(&loaded, body) && is_animation_folder(&loaded, empty));
-        assert_eq!(loaded.get_by_id(body).unwrap().name(), "Body");
-        assert_eq!(self::cels(&loaded, picture, body), cels);
-        assert!(self::cels(&loaded, picture, empty).is_empty());
-        let stack: Vec<EntityId> = crate::doc::layers(&loaded, picture)
-            .into_iter()
-            .map(|info| info.id)
-            .collect();
-        let at = |id: EntityId| stack.iter().position(|known| *known == id).unwrap();
-        assert_eq!(at(body), at(cels[2]) + 1, "right above its top cel");
-        assert_eq!(played(&loaded, &sequence), before_play, "it plays the same");
-        assert!(gather(&loaded, picture).is_none(), "once is enough");
-        // Saved again, the folders and links come back as they were.
-        let mut file = sue_core::SueFile::new();
-        file.set_arena(&loaded);
-        let again = sue_core::SueFile::from_bytes(&file.to_bytes())
-            .unwrap()
-            .arena(&sue_model::registry())
-            .unwrap();
-        assert_eq!(state(&again, picture), state(&loaded, picture));
-        gathered.revert(&mut loaded).unwrap();
-        assert_eq!(state(&loaded, picture), before, "undo takes it back");
-    }
 }

@@ -1,5 +1,4 @@
-//! Boot: wires a platform host, the live rice (migrated when it is old or
-//! tinted), the undoable world, the installed applets and the catalog
+//! Boot: wires a platform host, the live rice, the undoable world, the installed applets and the catalog
 //! Settings reads.
 
 /// Text from the language database's `settings` namespace (the Settings pages).
@@ -18,7 +17,6 @@ use sue_platform::{
 };
 use sue_rice::{
     DEFAULT_RICE, HardwareProfile, RiceDeclaration, RiceParameter, RiceSchema, builtin_presets,
-    migrate,
 };
 use sue_wm::{
     AppletRole, Catalog, Choice, CommandButton, InfoTable, Launchpad, SettingsGroup, SettingsItem,
@@ -39,18 +37,6 @@ pub enum RiceSource {
     Default,
     /// A file on disk.
     File(PathBuf),
-    /// A file from an older release or with tinted colors, migrated on this
-    /// boot (the old file is kept next to it).
-    Migrated {
-        /// The file.
-        path: PathBuf,
-        /// The format it had.
-        from: u32,
-        /// Customized values that were carried over.
-        kept: usize,
-        /// Tinted colors reset to the monochrome defaults.
-        purged: usize,
-    },
     /// A file that did not parse; it was set aside and the defaults used.
     Recovered {
         /// Where the unreadable file was moved.
@@ -65,16 +51,6 @@ impl fmt::Display for RiceSource {
         match self {
             Self::Default => f.write_str("built-in default.suerice"),
             Self::File(path) => write!(f, "{}", path.display()),
-            Self::Migrated {
-                path,
-                from,
-                kept,
-                purged,
-            } => write!(
-                f,
-                "{} (migrated from format {from}, {kept} custom values kept, {purged} tinted colors reset)",
-                path.display()
-            ),
             Self::Recovered { backup, error } => write!(
                 f,
                 "built-in defaults ({error}; the old file is at {})",
@@ -898,9 +874,8 @@ impl Engine {
     }
 }
 
-/// Reads the live rice file: missing means the defaults, an older or tinted
-/// file is migrated in place (keeping a backup), and an unreadable file is
-/// set aside.
+/// Reads the live rice file: missing means the defaults, and a file that does
+/// not parse (an old TOML one, say) is set aside and the defaults used.
 fn load_rice(path: &Path) -> Result<(RiceSchema, RiceSource), String> {
     let text = match sue_platform::fs::read_to_string(path) {
         Ok(text) => text,
@@ -911,28 +886,8 @@ fn load_rice(path: &Path) -> Result<(RiceSchema, RiceSource), String> {
         }
         Err(error) => return Err(format!("rice: cannot read {}: {error}", path.display())),
     };
-    match migrate(&text) {
-        Ok(None) => match RiceSchema::parse(&text) {
-            Ok(schema) => Ok((schema, RiceSource::File(path.to_path_buf()))),
-            Err(error) => recover(path, &text, &error.to_string()),
-        },
-        Ok(Some(migration)) => {
-            let backup = path.with_extension(format!("suerice.v{}.bak", migration.from));
-            write_atomic(&backup, text.as_bytes())
-                .and_then(|()| write_atomic(path, migration.text.as_bytes()))
-                .map_err(|error| format!("rice: cannot migrate {}: {error}", path.display()))?;
-            let schema =
-                RiceSchema::parse(&migration.text).map_err(|error| format!("rice: {error}"))?;
-            Ok((
-                schema,
-                RiceSource::Migrated {
-                    path: path.to_path_buf(),
-                    from: migration.from,
-                    kept: migration.kept.len(),
-                    purged: migration.purged.len(),
-                },
-            ))
-        }
+    match RiceSchema::parse(&text) {
+        Ok(schema) => Ok((schema, RiceSource::File(path.to_path_buf()))),
         Err(error) => recover(path, &text, &error.to_string()),
     }
 }
@@ -1065,34 +1020,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn old_and_tinted_rice_files_are_migrated_on_boot_with_a_backup() {
-        let (host, root) = temp_host("migrate");
+    fn an_old_toml_rice_file_is_set_aside_and_the_defaults_used() {
+        let (host, root) = temp_host("old-toml");
         let path = host.paths().rice_dir().join(RICE_FILE);
-        let old = include_str!("../../../crates/sue-rice/rice/history/v2.suerice");
+        let old = "# sue-rice format 6\n[layout]\ngap = 8\n";
         write_atomic(&path, old.as_bytes()).unwrap();
         let engine = Engine::boot(&host).unwrap();
-        assert!(matches!(
-            engine.rice_source,
-            RiceSource::Migrated { from: 2, .. }
-        ));
-        let migrated = std::fs::read_to_string(&path).unwrap();
-        assert!(!migrated.contains("#3b82f6"));
-        assert_eq!(
-            engine.world.rice.get_i64("layout.status_bar_height"),
-            Some(22)
-        );
-        assert_eq!(
-            engine.world.rice.get_i64("layout.rail_width"),
-            None,
-            "keys that are gone are dropped"
-        );
-        let backup = path.with_extension("suerice.v2.bak");
+        assert!(matches!(engine.rice_source, RiceSource::Recovered { .. }));
+        let backup = path.with_extension("suerice.broken");
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), old);
-        // A second boot finds the file current.
-        assert!(matches!(
-            Engine::boot(&host).unwrap().rice_source,
-            RiceSource::File(_)
-        ));
         let _ = std::fs::remove_dir_all(&root);
     }
 

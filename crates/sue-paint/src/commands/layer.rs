@@ -1429,13 +1429,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
     )
     .icon("extract-line"),
     c(
-        "layer.update_lines",
-        "update-lines-to-new-brush-engine",
-        crate::canvas::lines::update_lines,
-    )
-    .icon("layer-new-vector")
-    .state(crate::canvas::lines::on_vector_layer),
-    c(
         "layer.palette_color.choose",
         "change-palette-color",
         choose_palette_color,

@@ -198,7 +198,6 @@ pub struct Shell {
     /// What each of its items (`sue:<index>`) runs, and whether it shows a
     /// check mark.
     sue_runs: Vec<(ShellRequest, bool)>,
-    presets: Vec<sue_rice::ThemePreset>,
     interactive: bool,
     message: Option<(String, bool, Instant)>,
     message_path: Option<PathBuf>,
@@ -305,7 +304,6 @@ impl Shell {
             sue_menu: MenuBar::new(),
             sue_items: Vec::new(),
             sue_runs: Vec::new(),
-            presets: sue_rice::builtin_presets(),
             interactive: false,
             message: None,
             message_path: None,

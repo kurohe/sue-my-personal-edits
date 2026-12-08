@@ -781,7 +781,7 @@ fn blenders() -> Vec<SubTool> {
     sue_brush::presets::of_tool("blend")
         .iter()
         .map(|preset| {
-            let tip = Tip::from_text(&sue_brush::presets::legacy_text(preset));
+            let tip = Tip::of_preset(preset);
             SubTool {
                 stabilization: preset.input.stabilization,
                 adjust_by_speed: preset.input.by_speed,
@@ -810,7 +810,7 @@ fn brushes(tool: Tool) -> Vec<SubTool> {
             } else {
                 0
             };
-            let mut tip = Tip::from_text(&sue_brush::presets::legacy_text(preset));
+            let mut tip = Tip::of_preset(preset);
             // A tip picture is one of the decoration shapes, known by name.
             if let sue_model::brush::TipSource::Images { pictures, .. } = &preset.tip
                 && let Some(sue_model::brush::PictureRef::Named(name)) = pictures.first()

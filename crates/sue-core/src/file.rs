@@ -487,46 +487,6 @@ impl SueFile {
         self.stats
     }
 
-    /// A copy of this file that Sue 0.0.75 and older open: `arena` in an
-    /// [`ARENA`] chunk of version 1 with every raster inline, no pixel
-    /// store, and the other chunks as they are. What such a build cannot
-    /// read is left out of the copy and named in the second value, for the
-    /// conversion report: today the components a later Sue wrote in a form
-    /// this build keeps without reading (an older Sue refuses the whole
-    /// file over one).
-    #[must_use]
-    pub fn copy_for_older_sue(&self, arena: &Arena) -> (Self, Vec<String>) {
-        let mut older = arena.clone();
-        let handles: Vec<_> = older.iter().map(|(handle, _)| handle).collect();
-        let mut left_out = Vec::new();
-        for handle in handles {
-            if let Ok(entity) = older.get_mut(handle)
-                && entity.forget_unread_components()
-            {
-                left_out.push(entity.name().to_owned());
-            }
-        }
-        let mut out = Writer::new();
-        older.encode(&mut out);
-        let mut copy = Self {
-            version: self.version,
-            extension: self.extension.clone(),
-            chunks: self
-                .chunks
-                .iter()
-                .filter(|chunk| chunk.tag != PIXELS)
-                .cloned()
-                .collect(),
-            ..Self::default()
-        };
-        copy.set(Chunk {
-            tag: ARENA,
-            version: ARENA_VERSION_INLINE,
-            payload: out.into_bytes(),
-        });
-        (copy, left_out)
-    }
-
     /// Reads the [`ARENA`] chunk (an empty arena if there is none), with
     /// the rasters of a version 2 arena from the [`PIXELS`] chunk.
     ///

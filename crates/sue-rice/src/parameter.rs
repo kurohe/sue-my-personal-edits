@@ -191,7 +191,7 @@ impl RiceParameter {
         std::mem::discriminant(self) == std::mem::discriminant(other)
     }
 
-    /// The value as a TOML literal.
+    /// The value as a `.suerice` literal.
     pub(crate) fn literal(&self) -> String {
         match self {
             Self::Bool { value } => value.to_string(),
@@ -436,13 +436,13 @@ fn clamp<T: PartialOrd + Copy>(value: T, min: Option<T>, max: Option<T>) -> T {
     }
 }
 
-/// Formats a finite float so that it re-parses as a TOML float.
+/// Formats a finite float so that it re-parses as a float.
 pub(crate) fn format_float(value: f64) -> String {
     // Debug output is the shortest round-trip form and always has `.` or `e`.
     format!("{value:?}")
 }
 
-/// Quotes text as a TOML basic string.
+/// Quotes text as a basic string.
 pub(crate) fn quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');

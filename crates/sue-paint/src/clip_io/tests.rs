@@ -231,10 +231,6 @@ fn a_picture_through_a_clip_comes_back_with_the_same_composite_and_layers() {
         PixelFormat::Gray8,
         "a gray mask, as Sue makes and paints them"
     );
-    // Sue Paint turns old masks gray when it shows a picture: an
-    // imported one is gray already, so its fingerprint stays.
-    let mut shown = back.clone();
-    assert_eq!(doc::migrate_masks(&mut shown), 0, "nothing to turn");
     // Written again unchanged, the file is the same.
     assert_eq!(encode(&back, again).unwrap(), bytes);
 }
@@ -582,26 +578,6 @@ fn a_changed_layer_clip_studio_drew_from_more_than_pixels_is_said_flattened() {
             .summary()
             .contains("written as their pixels: Tone, Words")
     );
-}
-
-#[test]
-fn settings_of_0_0_75_save_a_sue_project_unless_clip_was_chosen() {
-    let old = include_str!("../../../sue-rice/rice/history/v6.suerice");
-    assert!(old.contains("save_format = \"clip\""), "0.0.75's default");
-    let migrated = sue_rice::migrate(old).unwrap().expect("an older format");
-    let schema = sue_rice::RiceSchema::parse(&migrated.text).unwrap();
-    assert_eq!(
-        schema.get_str(SAVE_FORMAT_KEY),
-        Some("sue"),
-        "the old default moves on"
-    );
-    // Someone who had picked Sue projects keeps them; nobody can have
-    // picked .clip in a way that differs from the old default, so the
-    // new default reaches everyone who did not choose.
-    let chosen = old.replace("save_format = \"clip\"", "save_format = \"sue\"");
-    let migrated = sue_rice::migrate(&chosen).unwrap().unwrap();
-    let schema = sue_rice::RiceSchema::parse(&migrated.text).unwrap();
-    assert_eq!(schema.get_str(SAVE_FORMAT_KEY), Some("sue"));
 }
 
 /// Writes `.clip` files for the hands-on check in Clip Studio into the

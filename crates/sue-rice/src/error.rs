@@ -6,14 +6,14 @@ use sue_core::TxnError;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RiceError {
-    /// Malformed TOML.
+    /// Malformed `.suerice` syntax.
     Syntax {
         /// Line of the error.
         line: usize,
         /// What is wrong.
         message: String,
     },
-    /// Valid TOML that `.suerice` does not support.
+    /// A value form that `.suerice` does not support.
     Unsupported {
         /// Line of the construct.
         line: usize,

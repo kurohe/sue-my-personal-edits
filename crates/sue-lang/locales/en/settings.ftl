@@ -130,60 +130,58 @@ keys-take-from = Take { $chord } from { $other }
 keys-taken-notice = { $chord } is now a key of { $command }, and { $others } holds it too. Take it from one of them below.
 
 ## settings/icons.rs: Appearance, Icons
-
-icons-note = Every icon can be drawn by someone else: choose an icon pack, or replace single icons. A pack is a folder of SVG files; what it leaves out stays Sue's own.
-icons-sues-own = Sue's own icons
+icons-note = Pick an icon pack, or swap out single icons. A pack is a folder of SVG files; anything it doesn't include falls back to Tabler.
+icons-sues-own = Tabler
+icons-tabler-credit = Tabler Icons by Paweł Kuna, MIT license
 icons-show-sheet = Show All Icons
-icons-hide-sheet = Hide the Icons
-icons-about = By { $author }, { $licence }, version { $version }. Draws { $count } icons; { $notes } things could not be read.
+icons-hide-sheet = Hide Icons
+icons-about = By { $author }, { $licence }, version { $version }. Has { $count } icons; { $notes } files couldn't be read.
 icons-remove = Remove
 icons-remove-confirm = Click Again to Remove
-icons-removed = The pack is removed.
+icons-removed = Pack removed.
 icons-install-folder = Install from Folder...
 icons-install-archive = Install from Archive...
-icons-export = Export Sue's Icons as a Template...
-icons-replace-one = Replace one icon: click it on a sheet above, or choose it here.
-icons-line = Line
-icons-solid = Solid
+icons-export = Export Tabler Icons as a Template...
+icons-replace-one = Replace one icon: click it on a sheet above, or pick it here.
+icons-line = Outline
+icons-solid = Filled
 icons-choose-svg = Choose SVG...
-icons-give-back = Give Back
-icons-installed = Installed { $name }; { $count } things could not be read.
-icons-exported = Sue's icons are in { $path }.
-icons-replaced = { $name } is replaced; { $count } things could not be read.
-icons-failed = That did not work: { $error }
-icons-not-read = { $count } things in the icons in use could not be read; Sue's own stand in for them.
+icons-give-back = Reset
+icons-installed = Installed { $name }; { $count } files couldn't be read.
+icons-exported = Icons saved to { $path }.
+icons-replaced = { $name } replaced; { $count } files couldn't be read.
+icons-failed = That didn't work: { $error }
+icons-not-read = { $count } files in the icons you're using couldn't be read; Tabler's are used instead.
 
 ## settings/icons.rs: Appearance, Icons, as cards (P4-18)
 
-icons-sue-about = Drawn for Sue. Every icon has a line drawing; a few have a filled twin for the state that is on.
-icons-pack-about = By { $author }, { $licence }, version { $version }. Draws { $count ->
+icons-sue-about = Icons from Tabler, free and open source. 
     [one] one icon
    *[other] { $count } icons
 }.
 icons-files-not-read = { $count ->
-    [one] 1 file could not be read; Sue's own icon stands in for it.
-   *[other] { $count } files could not be read; Sue's own icons stand in for them.
+    [one] 1 file couldn't be read; the Tabler icon is used instead.
+   *[other] { $count } files couldn't be read; Tabler icons are used instead.
 }
-icons-twins-left-out = Draws no filled twin for { $names }, so Sue's own filled twin shows when they are on. Twins are optional.
-icons-show-details = Show What Could Not Be Read
-icons-hide-details = Hide the Details
+icons-twins-left-out = No filled version for { $names }, so Tabler's filled icon shows when they're on. Filled versions are optional.
+icons-show-details = Show What Couldn't Be Read
+icons-hide-details = Hide Details
 icons-pack-installed = Installed { $name }.
-icons-icon-replaced = { $name } is replaced.
+icons-icon-replaced = { $name } replaced.
 icons-in-use-not-read = { $count ->
-    [one] 1 file of the icons in use could not be read; Sue's own icon stands in for it.
-   *[other] { $count } files of the icons in use could not be read; Sue's own icons stand in for them.
+    [one] 1 file in the icons you're using couldn't be read; the Tabler icon is used instead.
+   *[other] { $count } files in the icons you're using couldn't be read; Tabler icons are used instead.
 }
-icons-use-hint = Draw Sue with this set of icons. Anything it leaves out stays Sue's own.
-icons-show-sheet-hint = Every icon of Sue as this set draws it; click one to replace it on its own.
-icons-remove-hint = Takes the pack out of Sue. Asks once more first.
+icons-use-hint = Use this icon set in Sue. Anything it leaves out falls back to Tabler.
+icons-show-sheet-hint = Every icon in Sue as this set draws it; click one to replace it individually.
+icons-remove-hint = Removes the pack from Sue. Asks to confirm first.
 icons-install-folder-hint = Install an icon pack from a folder of SVG files with an icon-pack.txt.
-icons-install-archive-hint = Install an icon pack from a .zip archive of one.
-icons-export-hint = Writes every icon of Sue as an SVG file in a .zip, with a manifest to fill in: a start for a pack of your own.
+icons-install-archive-hint = Install an icon pack from a .zip archive.
+icons-export-hint = Saves every Tabler icon as an SVG in a .zip, with a manifest to fill in, as a starting point for your own pack.
 icons-replace-heading = Single Icons
 icons-replace-which = Icon to replace
-icons-style = Which drawing: the line, or the filled twin
-icons-choose-svg-hint = Choose an SVG file to draw this icon with, in place of the set's.
-
+icons-style = Outline or filled version
+icons-choose-svg-hint = Choose an SVG file to use for this icon instead of the set's.
 ## settings.rs: the window on Sue's shared controls (P4-18)
 
 preset-hint = Sets every setting this look holds at once. Each change can be undone.

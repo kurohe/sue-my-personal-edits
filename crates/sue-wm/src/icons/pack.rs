@@ -567,7 +567,10 @@ impl IconSet {
     pub fn tile(&self, icon: Icon, style: IconStyle, pixels: usize, stroke: f32) -> Tile {
         match self.drawing(icon, style) {
             Some(drawing) => draw::render(drawing, pixels, stroke),
-            None => icon.tile(Self::style_of(icon, style), pixels, stroke),
+            None => {
+                let drawing = super::tabler::drawing(icon, Self::style_of(icon, style));
+                draw::render(&drawing, pixels, stroke)
+            }
         }
     }
 }

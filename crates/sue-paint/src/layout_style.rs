@@ -100,7 +100,7 @@ mod tests {
 
     fn rice_naming(id: Option<&str>) -> RiceSchema {
         match id {
-            Some(id) => RiceSchema::parse(&format!("[sue_paint]\nlayout_style = \"{id}\"\n"))
+            Some(id) => RiceSchema::parse(&format!("sue_paint {{\n  layout_style: \"{id}\";\n}}\n"))
                 .expect("a settings file with the style"),
             None => RiceSchema::new(),
         }

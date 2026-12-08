@@ -150,7 +150,7 @@ pub(crate) fn from_preset(tool: Tool, preset: &BrushPreset) -> SubTool {
     preset.name.clone_into(&mut sub.name);
     sub.tip = match text(preset, field::TIP) {
         Some(text) => Tip::from_text(text),
-        None => Tip::from_text(&sue_brush::presets::legacy_text(preset)),
+        None => Tip::of_preset(preset),
     };
     if let Some(mode) = preset.extra(field::MODE).and_then(|bytes| bytes.first()) {
         sub.mode = *mode;

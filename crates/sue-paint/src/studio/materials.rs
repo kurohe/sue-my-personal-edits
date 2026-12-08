@@ -318,9 +318,7 @@ fn downloaded_tip(
 ) -> Option<crate::brush::Tip> {
     crate::decoration::imported_tip(brush, folder).or_else(|| {
         let preset = brush.preset.as_ref().filter(|_| brush.tips.is_empty())?;
-        Some(crate::brush::Tip::from_text(
-            &sue_brush::presets::legacy_text(preset),
-        ))
+        Some(crate::brush::Tip::of_preset(preset))
     })
 }
 

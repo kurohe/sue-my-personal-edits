@@ -8,14 +8,13 @@
 //!   shape), shown while a control is dragged and kept as one step when
 //!   it is let go;
 //! - figures laid on a vector layer as lines with the sub tool's brush;
-//! - the Vector eraser over every picked vector layer at once;
-//! - Layer, Update Lines to New Brush Engine.
+//! - the Vector eraser over every picked vector layer at once.
 
 use egui::{Painter, Pos2, Rect, Shape, Stroke, Vec2};
 use sue_core::EntityId;
 use sue_model::Geometry;
 use sue_wm::ui::tokens::Space;
-use sue_wm::{AppletContext, ArenaEdit, Call, Theme};
+use sue_wm::{AppletContext, ArenaEdit, Theme};
 
 use crate::doc;
 use crate::studio::{Gesture, SuePaint};
@@ -891,59 +890,6 @@ pub(crate) fn join_dragged_end(lines: &mut [Line], line: usize, index: usize, re
 /// The least distance, in screen points, the Vector magnet reaches: as
 /// far on screen at every zoom, as a pointer is.
 const MAGNET_REACH: f32 = 10.0;
-
-/// Layer, Update Lines to New Brush Engine: the legacy lines of the
-/// current vector layer become lines of the brush engine, as one step;
-/// a line the engine cannot yet draw as it looks (a flick, post
-/// correction) stays as it is, and the notice says how many did.
-pub(crate) fn update_lines(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(layer) = paint
-        .layer()
-        .filter(|layer| vector::is_vector(&cx.world.arena, *layer))
-    else {
-        return;
-    };
-    let label = tr!("update-lines-to-new-brush-engine");
-    let waiting = vector::legacy_lines(&cx.world.arena, layer);
-    match vector::update_lines_kept(&mut cx.world.arena, layer, &label) {
-        Some((edit, did)) => {
-            cx.record(ArenaEdit(edit));
-            if let Some(doc) = paint.doc_mut() {
-                doc.compositor
-                    .refresh(&cx.world.arena, [0, 0, u32::MAX, u32::MAX]);
-            }
-            if did.kept > 0 {
-                cx.notify(tr!(
-                    "updated-lines-kept-some",
-                    updated = did.updated,
-                    kept = did.kept
-                ));
-            } else {
-                cx.notify(tr!("updated-lines", updated = did.updated));
-            }
-        }
-        None if waiting.kept > 0 => {
-            cx.notify(tr!("no-lines-updated-kept", kept = waiting.kept));
-        }
-        None => cx.notify(tr!("no-legacy-lines-to-update")),
-    }
-}
-
-/// While the current layer is a vector layer.
-pub(crate) fn on_vector_layer(
-    paint: &SuePaint,
-    facts: &sue_wm::Facts<'_>,
-    _: Call<'_>,
-) -> sue_wm::ItemState {
-    if paint
-        .layer()
-        .is_some_and(|layer| vector::is_vector(facts.arena, layer))
-    {
-        sue_wm::ItemState::on()
-    } else {
-        sue_wm::ItemState::off()
-    }
-}
 
 #[cfg(test)]
 mod tests {

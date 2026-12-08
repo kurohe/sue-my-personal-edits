@@ -802,8 +802,6 @@ pub struct SuePaint {
     /// The cel kept as the one being drawn whatever the frame (Lock
     /// current animation cel as editing target).
     pub(crate) cel_lock: Option<sue_core::EntityId>,
-    /// Pictures whose older animation folders were gathered this session.
-    pub(crate) gathered: std::collections::HashSet<EntityId>,
     /// The layer being dragged in the Layer palette.
     pub(crate) layer_drag: Option<EntityId>,
     /// Playback starts over at the end.
@@ -1109,7 +1107,6 @@ impl Default for SuePaint {
                 .map(|channel| (channel * 255.0).round() as u8),
             stamp: None,
             cel_lock: None,
-            gathered: std::collections::HashSet::new(),
             layer_drag: None,
             looping: true,
             pressure: None,

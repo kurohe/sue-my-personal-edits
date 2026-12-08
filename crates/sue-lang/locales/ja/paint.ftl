@@ -1243,7 +1243,6 @@ height-of-new-illustrations-px = 新規イラストの高さ (px)
 resolution-of-new-illustrations-dpi = 新規イラストの解像度 (dpi)
 sue-paints-colors-gray-sues-own = Sue Paint のテーマカラー: グレー、Sue 共通テーマ、プリセット、またはカスタム (下記)
 pen-pressure-curve-every-tool-as = すべてのツールの筆圧カーブ (筆圧、出力値の点列。「ファイル」、「筆圧検知レベルの調節」で設定)
-what-does-canvas-file-modifier-key = キャンバス上で { $name } を行ったときの動作 (「ファイル」、「修飾キー設定」)
 no-colors-in-that-file = そのファイルにカラー情報がありません
 cannot-read-it = 読み込めません: { $error }
 gimp-palette = GIMP パレット

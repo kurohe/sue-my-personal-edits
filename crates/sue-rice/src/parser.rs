@@ -9,10 +9,6 @@
 //! }
 //! ```
 //!
-//! Files written by earlier releases used a TOML subset (`[table]`,
-//! `key = value  # comment`). They are only read, never written: the
-//! writer always emits CSS, and [`crate::migrate`] brings them over.
-
 use std::ops::Range;
 
 use crate::RiceError;
@@ -60,7 +56,7 @@ pub(crate) struct Metadata {
     pub(crate) description: Option<String>,
 }
 
-/// A `key = value` line.
+/// A `key: value;` line.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ParsedEntry {
     pub(crate) key: String,
@@ -75,9 +71,9 @@ pub(crate) struct ParsedEntry {
 pub(crate) enum Line {
     /// Blank or comment-only.
     Blank,
-    /// `[table]` header.
+    /// `table {` header.
     Section(String),
-    /// `key = value`.
+    /// `key: value;`.
     Entry(ParsedEntry),
 }
 
@@ -86,17 +82,6 @@ fn syntax(line: usize, message: impl Into<String>) -> RiceError {
         line,
         message: message.into(),
     }
-}
-
-/// `true` when `source` is written in the CSS shape: its first line that is
-/// neither blank nor a comment opens a block. An empty file is CSS too, so a
-/// new file is.
-pub(crate) fn is_css(source: &str) -> bool {
-    source
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with("/*"))
-        .is_none_or(|line| line.ends_with('{'))
 }
 
 /// The text inside a one-line `/* ... */` comment.
@@ -123,17 +108,7 @@ pub(crate) fn parse_line(raw: &str, line: usize) -> Result<Line, RiceError> {
     if let Some(head) = trimmed.strip_suffix('{') {
         return Ok(Line::Section(normalize_key(head.trim(), line)?));
     }
-    // `key: value;` is CSS, `key = value` the older TOML; whichever of the
-    // two separators comes first tells them apart (a value may hold the other).
-    let css = match (raw.find(':'), raw.find('=')) {
-        (Some(colon), Some(equals)) => colon < equals,
-        (Some(_), None) => true,
-        _ => false,
-    };
-    if css {
-        return parse_css_entry(raw, line);
-    }
-    parse_toml_line(raw, trimmed, line)
+    parse_css_entry(raw, line)
 }
 
 /// A `key: value; /* metadata description */` line.
@@ -155,55 +130,6 @@ fn parse_css_entry(raw: &str, line: usize) -> Result<Line, RiceError> {
         ""
     } else {
         block_comment(tail, line)?
-    };
-    Ok(Line::Entry(ParsedEntry {
-        key,
-        literal,
-        value_span: value_start..value_end,
-        metadata: parse_metadata(comment, line)?,
-    }))
-}
-
-/// A line of the older TOML subset.
-fn parse_toml_line(raw: &str, trimmed: &str, line: usize) -> Result<Line, RiceError> {
-    if trimmed.starts_with("[[") {
-        return Err(RiceError::Unsupported {
-            line,
-            feature: "arrays of tables",
-        });
-    }
-    if let Some(rest) = trimmed.strip_prefix('[') {
-        let close = rest
-            .find(']')
-            .ok_or_else(|| syntax(line, "unclosed table header"))?;
-        let name = normalize_key(&rest[..close], line)?;
-        let after = rest[close + 1..].trim();
-        if !after.is_empty() && !after.starts_with('#') {
-            return Err(syntax(line, "unexpected text after the table header"));
-        }
-        return Ok(Line::Section(name));
-    }
-
-    let equals = raw
-        .find('=')
-        .ok_or_else(|| syntax(line, "expected `key = value`"))?;
-    let key = raw[..equals].trim();
-    if key.starts_with(['"', '\'']) {
-        return Err(RiceError::Unsupported {
-            line,
-            feature: "quoted keys",
-        });
-    }
-    let key = normalize_key(key, line)?;
-    let after_equals = &raw[equals + 1..];
-    let value_start = equals + 1 + (after_equals.len() - after_equals.trim_start().len());
-    let (literal, value_len) = parse_value(&raw[value_start..], line)?;
-    let value_end = value_start + value_len;
-    let tail = raw[value_end..].trim();
-    let comment = match tail.strip_prefix('#') {
-        Some(comment) => comment,
-        None if tail.is_empty() => "",
-        None => return Err(syntax(line, "unexpected text after the value")),
     };
     Ok(Line::Entry(ParsedEntry {
         key,
@@ -248,7 +174,7 @@ fn parse_value(rest: &str, line: usize) -> Result<(Literal, usize), RiceError> {
         Some('{') => Err(unsupported("inline tables")),
         Some(_) => {
             let end = rest
-                .find(|ch: char| ch == '#' || ch == ';' || ch.is_whitespace())
+                .find(|ch: char| ch == ';' || ch.is_whitespace())
                 .unwrap_or(rest.len());
             let literal = parse_bare(&rest[..end]).map_err(|problem| match problem {
                 BareProblem::Unsupported(feature) => unsupported(feature),
@@ -365,7 +291,7 @@ fn has_leading_zero(digits: &str) -> bool {
     digits.len() > 1 && digits.starts_with('0')
 }
 
-/// TOML allows `_` only between two digits of the literal's radix.
+/// `_` is allowed only between two digits of the literal's radix.
 fn underscores_between_digits(text: &str, radix: u32) -> bool {
     let bytes = text.as_bytes();
     let is_digit = |index: usize| {
@@ -469,19 +395,21 @@ mod tests {
     fn classifies_lines() {
         assert_eq!(parse_line("   ", 1).unwrap(), Line::Blank);
         assert_eq!(parse_line("# note", 1).unwrap(), Line::Blank);
+        assert_eq!(parse_line("/* note */", 1).unwrap(), Line::Blank);
+        assert_eq!(parse_line("}", 1).unwrap(), Line::Blank);
         assert_eq!(
-            parse_line("[layout] # docks", 1).unwrap(),
+            parse_line("layout {", 1).unwrap(),
             Line::Section("layout".into())
         );
         assert_eq!(
-            parse_line("[a.b-c]", 1).unwrap(),
+            parse_line("a.b-c {", 1).unwrap(),
             Line::Section("a.b-c".into())
         );
     }
 
     #[test]
     fn records_value_spans_and_metadata() {
-        let raw = "gap = 8   # [0..64] Space between panes";
+        let raw = "  gap: 8;   /* [0..64] Space between panes */";
         let parsed = entry(raw);
         assert_eq!(parsed.key, "gap");
         assert_eq!(parsed.literal, Literal::Int(8));
@@ -498,7 +426,7 @@ mod tests {
 
     #[test]
     fn parses_strings_with_escapes() {
-        let raw = r#"title = "Faust \"Enigma\" \u00e9"  # @text"#;
+        let raw = r#"  title: "Faust \"Enigma\" \u00e9";  /* @text */"#;
         let parsed = entry(raw);
         assert_eq!(parsed.literal, Literal::Str("Faust \"Enigma\" é".into()));
         assert_eq!(
@@ -507,10 +435,10 @@ mod tests {
         );
         assert_eq!(parsed.metadata.tag, Some(Tag::Text));
         assert_eq!(
-            entry("path = 'C:\\no\\escapes'").literal,
+            entry("  path: 'C:\\no\\escapes';").literal,
             Literal::Str("C:\\no\\escapes".into())
         );
-        let hash = entry("accent = \"#c9a227\" # Focus ring");
+        let hash = entry("  accent: \"#c9a227\"; /* Focus ring */");
         assert_eq!(hash.literal, Literal::Str("#c9a227".into()));
     }
 
@@ -529,47 +457,55 @@ mod tests {
 
     #[test]
     fn parses_choices_and_open_ranges() {
-        let parsed = entry("mode = \"auto\" # {auto | balanced} Profile");
+        let parsed = entry("  mode: \"auto\"; /* {auto | balanced} Profile */");
         assert_eq!(
             parsed.metadata.choices,
             Some(vec!["auto".into(), "balanced".into()])
         );
         assert_eq!(
-            entry("x = 2 # [1..]").metadata.range,
+            entry("  x: 2; /* [1..] */").metadata.range,
             Some((Some(Bound::Int(1)), None))
         );
         assert_eq!(
-            entry("x = 0.5 # [0.0..1.0]").metadata.range,
+            entry("  x: 0.5; /* [0.0..1.0] */").metadata.range,
             Some((Some(Bound::Float(0.0)), Some(Bound::Float(1.0))))
         );
     }
 
     #[test]
-    fn rejects_unsupported_toml() {
+    fn rejects_unsupported_values() {
         let unsupported = |raw: &str| {
             matches!(
                 parse_line(raw, 3),
                 Err(RiceError::Unsupported { line: 3, .. })
             )
         };
-        assert!(unsupported("list = [1, 2]"));
-        assert!(unsupported("point = { x = 1 }"));
-        assert!(unsupported("[[plugins]]"));
-        assert!(unsupported("when = 1979-05-27"));
-        assert!(unsupported("big = inf"));
-        assert!(unsupported("text = \"\"\"multi"));
-        assert!(unsupported("\"quoted\" = 1"));
+        assert!(unsupported("  list: [1, 2];"));
+        assert!(unsupported("  point: { x: 1 };"));
+        assert!(unsupported("  when: 1979-05-27;"));
+        assert!(unsupported("  big: inf;"));
+        assert!(unsupported("  text: \"\"\"multi"));
+    }
+
+    #[test]
+    fn the_older_toml_shape_no_longer_reads() {
+        for raw in ["[layout]", "gap = 8", "gap = 8 # [0..64] Gap"] {
+            assert!(
+                matches!(parse_line(raw, 4), Err(RiceError::Syntax { line: 4, .. })),
+                "{raw}"
+            );
+        }
     }
 
     #[test]
     fn reports_malformed_lines() {
         for raw in [
-            "gap 8",
-            "gap = ",
-            "gap = 8 9",
-            "[open",
-            "bad key = 1",
-            "s = \"open",
+            "  gap 8",
+            "  gap: ;",
+            "  gap: 8",
+            "  gap: 8 9;",
+            "  bad key: 1;",
+            "  s: \"open;",
         ] {
             assert!(
                 matches!(parse_line(raw, 7), Err(RiceError::Syntax { line: 7, .. })),
@@ -577,10 +513,10 @@ mod tests {
             );
         }
         for raw in [
-            "x = 1 # @shiny",
-            "x = 1 # [1..2] [3..4]",
-            "x = 1 # [..]",
-            "x = \"a\" # {a||b}",
+            "  x: 1; /* @shiny */",
+            "  x: 1; /* [1..2] [3..4] */",
+            "  x: 1; /* [..] */",
+            "  x: \"a\"; /* {a||b} */",
         ] {
             assert!(
                 matches!(parse_line(raw, 2), Err(RiceError::Metadata { line: 2, .. })),
