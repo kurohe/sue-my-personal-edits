@@ -2,6 +2,7 @@ This is an unofficial fork and is not affiliated with, endorsed by, or maintaine
 
 This fork also deviates from the original project's intended purpose to better suit my personal needs. I intend to make my modifications publicly available in the hope that it may benefit the upstream project and its community.
 
+you need to add glb/gltf 3d models manually, it is required that you download the human.glb from assets/human.glb and import it yourself, i had modelled it myself so i had made it so it is by far the best you could use.
 // TO-DO: make a proper README
 
 # Sue
