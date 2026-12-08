@@ -154,19 +154,17 @@ impl SuePaint {
             if let (Some(joint), Some(before)) = (part, before) {
                 let joints = sight.body.joints();
                 let placed = crate::figure::bones(&sight.pose, &sight.body);
-                // What the drag carries: the wrist or ankle of a limb,
-                // else the far end of the part.
+                // What the drag carries: the end of the limb (the node
+                // the limb is pulled by is set there), else the far end
+                // of the part.
                 let limb = crate::figure::limb_of(&sight.body, joint);
                 let root = joints
                     .get(joint)
                     .is_some_and(|joint| joint.parent.is_none());
-                let trunk = sight.body.kind == crate::figure::Kind::Body && matches!(joint, 1 | 2);
                 let like = match limb {
-                    Some(limb) => placed[limb[2]].0,
-                    // The hips are carried by their own place, the
-                    // trunk by the foot of the neck.
+                    Some(limb) => placed[*limb.last().unwrap_or(&joint)].0,
+                    // The root is carried by its own place.
                     None if root => placed[joint].0,
-                    None if trunk => placed[3].0,
                     None => placed[joint].1,
                 };
                 self.figure_joint = Some(joint);
@@ -176,18 +174,14 @@ impl SuePaint {
                     start: pos,
                     base: sight.pose,
                     before,
-                    // The hips carry the whole body where they are
-                    // dragged (Ctrl bends and swings it instead); the
-                    // spine and chest lean the trunk.
+                    // The root carries the whole figure where it is
+                    // dragged (Ctrl bends and swings it instead).
                     how: if modifiers.shift {
                         1
                     } else if root && modifiers.command {
                         0
                     } else if root {
                         9
-                    } else if sight.body.kind == crate::figure::Kind::Body && matches!(joint, 1 | 2)
-                    {
-                        10
                     } else {
                         2
                     },
@@ -279,7 +273,7 @@ impl SuePaint {
             .map(|doc| doc.view.to_picture(viewport, size, pos));
         let local = here.map(|p| [p.x - sight.offset[0], p.y - sight.offset[1]]);
         // A press that has not moved yet moves nothing.
-        if matches!(how, 6..=10) && local.is_some_and(|local| local == grip) {
+        if matches!(how, 6..=9) && local.is_some_and(|local| local == grip) {
             return;
         }
         match (how, local) {
@@ -299,7 +293,20 @@ impl SuePaint {
                 let to = [from[0] + local[0] - grip[0], from[1] + local[1] - grip[1]];
                 let target = sight.lens.unproject(to, like);
                 pose = match crate::figure::limb_of(&body, joint) {
-                    Some(limb) => crate::figure::reached(&base, &body, limb, target, keep),
+                    // An invisible node set on the end of the limb as it
+                    // stood when the drag began: the drag moves the node,
+                    // the limb reaches for it and its end bone copies the
+                    // node's turn. The picked bone is not the handle.
+                    Some(limb) => match crate::figure::Handle::on(&base, &body, &limb) {
+                        Some(node) => crate::figure::reached(
+                            &base,
+                            &body,
+                            &limb,
+                            &node.moved_to(target),
+                            keep,
+                        ),
+                        None => base.clone(),
+                    },
                     None => crate::figure::aimed_at(&base, &body, joint, target, keep),
                 };
             }
@@ -343,14 +350,6 @@ impl SuePaint {
                 pose = moved;
                 stands = Some(position);
             }
-            (10, Some(local)) => {
-                let Some(from) = sight.lens.project(like) else {
-                    return;
-                };
-                let to = [from[0] + local[0] - grip[0], from[1] + local[1] - grip[1]];
-                let target = sight.lens.unproject(to, like);
-                pose = crate::figure::leaned(&base, &body, joint, target, keep);
-            }
             (3..=5, Some(local)) => {
                 let angle = |p: [f32; 2]| (p[1] - like[1]).atan2(p[0] - like[0]).to_degrees();
                 let mut by = angle(local) - angle(grip);
@@ -382,7 +381,7 @@ impl SuePaint {
         }
         // Pinned hands and feet stay where they were (but not the one
         // being dragged).
-        let dragged = crate::figure::limb_of(&body, joint).map(|limb| limb[2]);
+        let dragged = crate::figure::limb_of(&body, joint).and_then(|limb| limb.last().copied());
         let pins: Vec<usize> = pinned
             .into_iter()
             .filter(|pin| Some(*pin) != dragged || how != 2)

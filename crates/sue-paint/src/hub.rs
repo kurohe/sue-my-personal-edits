@@ -424,8 +424,19 @@ impl SuePaint {
                 cx.request(ShellRequest::Open(me()));
             }
             Act::PickMaterial => {
+                // The 3D models view adds models; every other view adds
+                // pictures (brush tips come from pictures too).
+                let models = matches!(
+                    &self.hub.materials.node,
+                    Node::Kind(kind) if kind == crate::materials::MODEL
+                );
+                let extensions: &[&str] = if models {
+                    &crate::model3d::EXTENSIONS
+                } else {
+                    &["png"]
+                };
                 let pick = FilePick::open(Some(me()), "material-add", &tr!("start-add-material"))
-                    .extensions(&["png"]);
+                    .extensions(extensions);
                 cx.request(ShellRequest::PickFile(pick));
             }
             Act::Menu(command) => self.materials_menu(&command, cx),
@@ -490,9 +501,15 @@ impl SuePaint {
                 let Some(folder) = crate::materials::location(cx) else {
                     return true;
                 };
-                let kind = match &self.hub.materials.node {
-                    Node::Kind(kind) if kind == crate::materials::TIP => crate::materials::TIP,
-                    _ => crate::materials::IMAGE,
+                // The file says what it is: a glTF or GLB is a 3D model
+                // (kept in `models/`), a PNG is a brush tip or a picture.
+                let kind = if crate::materials::is_model_file(path) {
+                    crate::materials::MODEL
+                } else {
+                    match &self.hub.materials.node {
+                        Node::Kind(kind) if kind == crate::materials::TIP => crate::materials::TIP,
+                        _ => crate::materials::IMAGE,
+                    }
                 };
                 let from = path.to_path_buf();
                 let name = path
@@ -504,7 +521,11 @@ impl SuePaint {
                     Some(folder.clone()),
                     move |job| {
                         job.set_progress(0.2);
-                        crate::materials::add_file(&folder, kind, &from).map(|_| ())
+                        if kind == crate::materials::MODEL {
+                            crate::materials::register_model(&folder, &from).map(|_| ())
+                        } else {
+                            crate::materials::add_file(&folder, kind, &from).map(|_| ())
+                        }
                     },
                 );
                 self.hub.copies.push(id);

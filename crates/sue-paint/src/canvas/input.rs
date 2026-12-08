@@ -219,6 +219,7 @@ impl SuePaint {
         };
         self.pointer = response.hover_pos().filter(|pos| !covered(*pos));
         let mut lifted = false;
+        let mut latest_3d = None;
         for event in events {
             match event {
                 Event::Touch {
@@ -305,7 +306,16 @@ impl SuePaint {
                 }
                 Event::PointerMoved(pos) => {
                     self.clock.0 += f64::from(self.clock.1);
-                    self.drag(pos, viewport, size, cx);
+                    // A 3D drag renders the whole figure: once a frame,
+                    // at the latest position, is enough.
+                    if matches!(
+                        self.gesture,
+                        Some(Gesture::Pose { .. } | Gesture::Orbit { .. })
+                    ) {
+                        latest_3d = Some(pos);
+                    } else {
+                        self.drag(pos, viewport, size, cx);
+                    }
                 }
                 Event::PointerButton {
                     pos,
@@ -320,12 +330,16 @@ impl SuePaint {
                         self.engine_release(pos, viewport, size, cx);
                     } else if self.gesture.is_some() {
                         // Every other gesture ends where it was let go.
+                        latest_3d = None;
                         self.drag(pos, viewport, size, cx);
                         self.release(viewport, size, cx);
                     }
                 }
                 _ => {}
             }
+        }
+        if let Some(pos) = latest_3d {
+            self.drag(pos, viewport, size, cx);
         }
         if lifted {
             self.pressure = None;

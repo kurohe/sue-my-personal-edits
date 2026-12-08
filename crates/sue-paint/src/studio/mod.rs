@@ -256,8 +256,7 @@ pub(crate) enum Gesture {
         /// with its limb following), 3 to 5 turn the joint about its own
         /// x, y or z (a ring of the rotation manipulator), 6 to 8 move
         /// the whole body along the world's x, y or z (an arrow of the
-        /// translate manipulator), 9 moves it where the pointer goes,
-        /// 10 leans its trunk toward the pointer.
+        /// translate manipulator), 9 moves it where the pointer goes.
         how: u8,
         /// Where the figure stood when the drag began: its place along
         /// x, y and z, each `None` while nothing had placed it yet.
@@ -693,10 +692,6 @@ pub struct SuePaint {
     pub(crate) figure_joint: Option<usize>,
     /// Posing keeps every joint within what a body can do.
     pub(crate) figure_limits: bool,
-    /// The hand setup as Tool Property last left it, and the hand of a
-    /// body it sets (0 left, 1 right, 2 both).
-    pub(crate) hand_setup: crate::figure::HandSetup,
-    pub(crate) hand_side: usize,
     /// A figure's pose being changed in Tool Property, its pose and pixels
     /// from before; the pose asked for this frame; and whether it is let go.
     pub(crate) pose_before: Option<(EntityId, crate::figure::Pose, Vec<u8>)>,
@@ -1066,8 +1061,6 @@ impl Default for SuePaint {
             pending_view3d: None,
             figure_joint: None,
             figure_limits: true,
-            hand_setup: crate::figure::HandSetup::default(),
-            hand_side: 2,
             pose_before: None,
             pending_pose: None,
             pose_release: false,

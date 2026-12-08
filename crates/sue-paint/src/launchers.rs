@@ -337,40 +337,6 @@ fn can_be_button(name: &str) -> bool {
         })
 }
 
-/// The keys that run `command` now, as menus show them (`Ctrl+Z`); empty
-/// for none.
-pub(crate) fn keys_of(menus: &[sue_wm::Menu], command: &str, cx: &AppletContext<'_>) -> String {
-    fn find<'m>(items: &'m [MenuItem], command: &str) -> Option<&'m str> {
-        items.iter().find_map(|item| match item {
-            MenuItem::Action {
-                command: found,
-                shortcut,
-                ..
-            } if found == command && !shortcut.is_empty() => Some(shortcut.as_str()),
-            MenuItem::Sub { items, .. } => find(items, command),
-            _ => None,
-        })
-    }
-    if let Some(shown) = menus.iter().find_map(|menu| find(&menu.items, command)) {
-        return shown.to_owned();
-    }
-    let registry = crate::commands::registry();
-    let Some((found, _)) = registry.find(command) else {
-        return String::new();
-    };
-    let section = registry.keys_section();
-    sue_wm::shortcuts::chords_among(
-        cx.rice(),
-        section,
-        command,
-        &found.default_chords(),
-        &sue_wm::shortcuts::SparseKeys::read(cx.rice(), section),
-    )
-    .first()
-    .map(|chord| chord.to_string())
-    .unwrap_or_default()
-}
-
 /// Every command of `menus` that can be a launcher button, once each, in
 /// menu order, with the menu it is in.
 fn menu_commands(menus: &[sue_wm::Menu]) -> Vec<(String, String)> {
@@ -460,7 +426,7 @@ impl SuePaint {
             id: command.to_owned(),
             icon,
             name: name_of(&self.menus, command),
-            keys: keys_of(&self.menus, command, cx),
+            keys: crate::key_lookup::keys_with_menus(&self.menus, command, cx.rice()),
             on: state.checked == Some(true),
             enabled: state.enabled,
         })
@@ -585,7 +551,7 @@ impl SuePaint {
                             let keys = if item == SEPARATOR {
                                 String::new()
                             } else {
-                                keys_of(&menus, item, cx)
+                                crate::key_lookup::keys_with_menus(&menus, item, cx.rice())
                             };
                             let shown =
                                 sue_wm::ui::list_row(("launcher-item", index, item), &title)

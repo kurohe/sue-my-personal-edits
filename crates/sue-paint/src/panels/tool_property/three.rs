@@ -399,9 +399,6 @@ impl SuePaint {
                 slid |= self.body_rows(ui, theme, &mut shaped);
                 ui.add_space(gap);
             }
-            if body.kind != crate::figure::Kind::Imported {
-                slid |= self.part_rows(ui, theme, &mut shaped);
-            }
             ui.add_space(gap);
             self.figure_properties(
                 ui,
@@ -411,10 +408,7 @@ impl SuePaint {
                 arena,
                 theme,
             );
-            // The face comes last: it is the longest list.
             if body.kind != crate::figure::Kind::Imported {
-                ui.add_space(gap);
-                slid |= self.face_rows(ui, theme, &mut shaped);
                 shape = Some((body, shaped));
             }
         }
@@ -777,8 +771,7 @@ impl SuePaint {
 
     /// A drawing figure's body shape, as Clip Studio Paint's: its type,
     /// height and head to body ratio (which may follow the height), the
-    /// body part and the body shape chart, Initialize, and Register body
-    /// shape as material.
+    /// body part and the body shape chart, and Initialize.
     fn body_rows(&mut self, ui: &mut Ui, theme: &Theme, body: &mut crate::figure::Body) -> Slid {
         use crate::figure::{Body, Build, PARTS};
         let mut slid = Slid::default();
@@ -853,20 +846,13 @@ impl SuePaint {
                     "figure.body.initialize",
                     &tr!("initialize-body-shape"),
                 );
-                self.three_command_button(
-                    ui,
-                    theme,
-                    "figure.body.register",
-                    &tr!("register-body-shape"),
-                );
             });
         });
         slid
     }
 
     /// A drawing figure's pose, as Clip Studio Paint's: a preset pose,
-    /// Flip pose and Reset pose, Register pose as material, the scanners,
-    /// and the picked joint's turns.
+    /// Flip pose and Reset pose, the scanners, and the picked joint's turns.
     fn figure_properties(
         &mut self,
         ui: &mut Ui,
@@ -903,22 +889,7 @@ impl SuePaint {
                     &tr!("flip-pose"),
                 );
                 self.command_icon(ui, theme, "figure.reset", Icon::Reset, &tr!("reset-pose"));
-                self.command_icon(
-                    ui,
-                    theme,
-                    "figure.register_pose",
-                    Icon::MaterialPose,
-                    &tr!("register-pose-as-material"),
-                );
             });
-            let pinned = self.figure_joint.is_some_and(|joint| {
-                crate::figure::limb_of(body, joint).is_some_and(|limb| {
-                    crate::figure::of_layer(arena, layer)
-                        .and_then(|model| arena.get_by_id(model).ok())
-                        .is_some_and(|model| crate::figure::pins_of(model).contains(&limb[2]))
-                })
-            });
-            self.pose_option_rows(ui, theme, body, pinned);
             // The Hand Scanner: the camera poses its hand, live.
             if body.kind != crate::figure::Kind::Head {
                 self.three_command_button(
@@ -987,18 +958,6 @@ impl SuePaint {
                         turned
                     });
                 }
-            }
-            if let Some((set, let_go)) = self.hand_setup_rows(ui, theme, pose, body) {
-                if set != *pose {
-                    next = Some(set);
-                }
-                released |= let_go;
-            }
-            if let Some((set, let_go)) = self.gaze_rows(ui, theme, pose, body) {
-                if set != *pose {
-                    next = Some(set);
-                }
-                released |= let_go;
             }
             ui.label(
                 egui::RichText::new(tr!("drag-body-part-bend-shift-twists"))

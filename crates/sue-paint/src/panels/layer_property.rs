@@ -415,7 +415,7 @@ impl SuePaint {
         ui.horizontal(|ui| {
             for (key, icon, name, on) in &buttons {
                 let keys = if *key == effects::COLOR {
-                    super::layer::keys_of(cx, "layer.toggle.layer_color")
+                    crate::key_lookup::all_chords(cx.rice(), "layer.toggle.layer_color")
                 } else {
                     String::new()
                 };

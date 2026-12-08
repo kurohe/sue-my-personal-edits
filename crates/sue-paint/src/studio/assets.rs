@@ -149,130 +149,13 @@ impl SuePaint {
         }
     }
 
-    /// Puts a 3D background or object material on the canvas as a 3D
-    /// layer of its own: a background seen from inside, where a person
-    /// would stand, an object from a corner above.
+    /// Puts a 3D model material on the canvas as a 3D layer of its own.
     pub(crate) fn place_model_material(&mut self, cx: &mut AppletContext<'_>, material: &Material) {
         let Some(model) = crate::materials::model_of(material) else {
             cx.fail(tr!("cannot-read-the-material", name = material.name));
             return;
         };
-        let Some(view) = crate::materials::view_of(material) else {
-            self.add_3d_layer(cx, &crate::localize(&material.name), model);
-            return;
-        };
-        let Some(picture) = self.picture() else {
-            return;
-        };
-        let name = crate::localize(&material.name);
-        match crate::three::new_layer_viewed(
-            &cx.world.arena,
-            picture,
-            self.layer(),
-            &name,
-            model,
-            Some(view),
-        ) {
-            Ok((edit, id)) => {
-                if Self::apply(cx, edit)
-                    && let Some(doc) = self.doc_mut()
-                {
-                    doc.layer = Some(id);
-                    doc.picked.clear();
-                }
-                self.toolbox.pick(crate::tools::Tool::Operation);
-                self.toolbox.pick_sub(crate::tools::Tool::Operation, 0);
-            }
-            Err(error) => cx.fail(error),
-        }
-    }
-
-    /// The 3D layer whose drawing figure shows under the picture point
-    /// `at`, topmost first, of figure kind `kind`.
-    pub(crate) fn figure_layer_at(
-        &self,
-        arena: &sue_core::Arena,
-        at: [f32; 2],
-        kind: crate::figure::Kind,
-    ) -> Option<EntityId> {
-        let picture = self.picture()?;
-        let p = [at[0].floor() as i64, at[1].floor() as i64];
-        doc::layers(arena, picture)
-            .into_iter()
-            .rev()
-            .filter(|info| info.style.visible)
-            .filter(|info| {
-                crate::figure::of_layer(arena, info.id)
-                    .and_then(|model| arena.get_by_id(model).ok())
-                    .is_some_and(|model| crate::figure::Body::of(model).kind == kind)
-            })
-            .find(|info| {
-                let Some(raster) = doc::raster(arena, info.id) else {
-                    return false;
-                };
-                let Some(bytes) = raster.bytes() else {
-                    return false;
-                };
-                let [ox, oy] = info.style.offset;
-                let (x, y) = (p[0] - ox, p[1] - oy);
-                let (w, h) = (i64::from(raster.width()), i64::from(raster.height()));
-                (0..w).contains(&x)
-                    && (0..h).contains(&y)
-                    && bytes
-                        .get(((y * w + x) * 4 + 3) as usize)
-                        .is_some_and(|alpha| *alpha > 0)
-            })
-            .map(|info| info.id)
-    }
-
-    /// A pose material let go at the picture point `at`: it poses the
-    /// drawing figure of its kind shown there, picking that layer; let go
-    /// where no such figure shows, it poses the current layer's figure,
-    /// or makes a new figure in that pose.
-    pub(crate) fn drop_pose(
-        &mut self,
-        cx: &mut AppletContext<'_>,
-        material: &Material,
-        at: Option<[f32; 2]>,
-    ) {
-        if material.kind == crate::materials::POSE
-            && let (Some(at), Some((kind, pose))) = (at, crate::materials::pose_of(material))
-        {
-            // A figure of its kind shown there, or, for a hand pose, a
-            // body (whose hands take it).
-            let shown = self.figure_layer_at(&cx.world.arena, at, kind).or_else(|| {
-                (kind == crate::figure::Kind::Hand)
-                    .then(|| self.figure_layer_at(&cx.world.arena, at, crate::figure::Kind::Body))
-                    .flatten()
-            });
-            match shown {
-                Some(layer) => {
-                    if let Some(doc) = self.doc_mut() {
-                        doc.layer = Some(layer);
-                        doc.picked.clear();
-                    }
-                }
-                // A hand pose let go beside a body that is the current
-                // layer still closes that body's hands.
-                None if kind == crate::figure::Kind::Hand
-                    && self.layer().is_some_and(|layer| {
-                        crate::figure::of_layer(&cx.world.arena, layer)
-                            .and_then(|model| cx.world.arena.get_by_id(model).ok())
-                            .is_some_and(|model| {
-                                crate::figure::Body::of(model).kind == crate::figure::Kind::Body
-                            })
-                    }) => {}
-                None => {
-                    // Where no figure of its kind shows: a new one.
-                    let name = crate::localize(&material.name);
-                    let model = crate::figure::new_of(&name, kind)
-                        .with_property(crate::figure::POSE, Value::from(pose.to_text()));
-                    self.add_3d_layer(cx, &name, model);
-                    return;
-                }
-            }
-        }
-        self.paste_material(cx, material);
+        self.add_3d_layer(cx, &crate::localize(&material.name), model);
     }
 
     /// File, New's Template row: once the new canvas is made, the

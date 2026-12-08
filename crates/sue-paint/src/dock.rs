@@ -920,26 +920,6 @@ impl SuePaint {
         }
     }
 
-    /// The keys a command runs by, as the menus show them (empty for
-    /// none).
-    pub(crate) fn keys_of(&self, command: &str) -> String {
-        fn find(items: &[MenuItem], command: &str) -> Option<String> {
-            items.iter().find_map(|item| match item {
-                MenuItem::Action {
-                    command: found,
-                    shortcut,
-                    ..
-                } if found == command => Some(shortcut.clone()),
-                MenuItem::Sub { items, .. } => find(items, command),
-                _ => None,
-            })
-        }
-        self.menus
-            .iter()
-            .find_map(|menu| find(&menu.items, command))
-            .unwrap_or_default()
-    }
-
     /// How `palette`'s tab looks in a dock header: its name, its icon and
     /// the keys of the Window menu item that shows it.
     pub(crate) fn tab_face(&self, palette: Palette) -> TabFace {

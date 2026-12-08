@@ -1,8 +1,7 @@
 //! The 3D drawing figure's commands, run from its tool property: a
-//! preset pose, Flip pose, Reset pose, Register pose as material and the
-//! two scanners that pose a figure or a hand from a photo; the 3D
-//! object's Put on the ground, its resets and preset angles; and the
-//! body shape's Initialize and Register body shape as material.
+//! preset pose, Flip pose, Reset pose, the two scanners that pose a figure
+//! or a hand from a photo; the 3D object's Put on the ground, its resets
+//! and preset angles; and the body shape's Initialize.
 //!
 //! Every entry has its own `run` and `state`, its label key in
 //! `paint.ftl`, its icon from `sue_wm::icons` and its flags. None ships
@@ -17,13 +16,11 @@ use sue_wm::{AppletContext, Call, Command, Facts, Flags, ItemState};
 use crate::studio::SuePaint;
 
 /// The group's commands that Auto Actions may record: all of them. A pose, Flip and Reset pose the
-/// figure the same way every time they are replayed, Register pose keeps
-/// the pose again under the next free name, and a scanner asks again for
-/// its photo. A test holds it to the flags of the table, which Auto
+/// figure the same way every time they are replayed, and a scanner asks
+/// again for its photo. A test holds it to the flags of the table, which Auto
 /// Actions read.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(super) const RECORDABLE: [&str; 18] = [
-    "figure.register_pose",
+pub(super) const RECORDABLE: [&str; 15] = [
     "figure.pose_scanner",
     "figure.hand_scanner",
     "figure.hand_scanner_camera",
@@ -31,7 +28,6 @@ pub(super) const RECORDABLE: [&str; 18] = [
     "figure.reset",
     "figure.reset_part",
     "figure.pin",
-    "figure.model.",
     "figure.preset.",
     "figure.object.ground",
     "figure.object.reset_position",
@@ -39,7 +35,6 @@ pub(super) const RECORDABLE: [&str; 18] = [
     "figure.object.reset_scale",
     "figure.object.angle.",
     "figure.body.initialize",
-    "figure.body.register",
     "figure.slider.",
 ];
 
@@ -48,12 +43,6 @@ pub(super) const RECORDABLE: [&str; 18] = [
 /// file picker, as Open does.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) const LEAVES_CANVAS: [&str; 0] = [];
-
-/// Register pose as material: the current figure's pose kept in the
-/// materials folder.
-fn register_pose(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    paint.register_pose(cx);
-}
 
 /// Flip pose: the figure mirrored left to right.
 fn flip(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
@@ -88,31 +77,6 @@ fn reset_part(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
 /// of the body is posed, or freed again.
 fn pin(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     paint.toggle_pin(cx);
-}
-
-/// `figure.model.<n>`: the figure made model `n` of Sue's own.
-fn model(paint: &mut SuePaint, cx: &mut AppletContext<'_>, call: Call<'_>) {
-    if let Some((_, _, kind, build, side)) = call
-        .arg
-        .parse::<usize>()
-        .ok()
-        .and_then(|index| crate::panels::MODELS.get(index))
-    {
-        paint.set_figure_model(cx, *kind, *build, *side);
-    }
-}
-
-/// `figure.model.<n>` works while the current layer holds one of Sue's
-/// own figures and there is a model `n`.
-fn on_model(paint: &SuePaint, facts: &Facts<'_>, call: Call<'_>) -> ItemState {
-    super::when(
-        current_body(paint, facts.arena)
-            .is_some_and(|body| body.kind != crate::figure::Kind::Imported)
-            && call
-                .arg
-                .parse::<usize>()
-                .is_ok_and(|index| index < crate::panels::MODELS.len()),
-    )
 }
 
 /// `figure.slider.<key>=<value>`: one slider of the body shape set (a
@@ -212,12 +176,6 @@ fn initialize_body(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>
     });
 }
 
-/// Register body shape as material: the figure's body shape kept in the
-/// materials folder.
-fn register_body(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    paint.register_body_shape(cx);
-}
-
 /// Works while the current layer is a 3D layer with an object.
 fn on_object(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     super::when(paint.object_3d(facts.arena).is_some())
@@ -311,13 +269,6 @@ const fn c(
 
 pub(super) const COMMANDS: &[Command<SuePaint>] = &[
     c(
-        "figure.register_pose",
-        "register-pose-as-material",
-        Icon::MaterialPose,
-        register_pose,
-        on_figure,
-    ),
-    c(
         "figure.flip",
         "flip-pose",
         Icon::FlipHorizontal,
@@ -335,14 +286,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
     )
     .with(Flags::HIDDEN),
     c("figure.pin", "pin-joint", Icon::Reset, pin, on_body).with(Flags::HIDDEN),
-    c(
-        "figure.model.",
-        "model-3d",
-        Icon::MaterialPose,
-        model,
-        on_model,
-    )
-    .with(Flags::FAMILY.with(Flags::HIDDEN)),
     c(
         "figure.preset.",
         "poses",
@@ -392,13 +335,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         "initialize-body-shape",
         Icon::Reset,
         initialize_body,
-        on_body,
-    ),
-    c(
-        "figure.body.register",
-        "register-body-shape-as-material",
-        Icon::MaterialPose,
-        register_body,
         on_body,
     ),
     c(
@@ -466,7 +402,6 @@ mod tests {
         assert_eq!(
             family,
             [
-                "figure.model.",
                 "figure.preset.",
                 "figure.object.angle.",
                 "figure.slider."

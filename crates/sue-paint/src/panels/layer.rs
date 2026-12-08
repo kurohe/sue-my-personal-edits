@@ -27,7 +27,7 @@ use crate::anim::DropPlace;
 use crate::doc;
 use crate::icons::Icon;
 use crate::panels::child;
-use crate::studio::{KEYS_SECTION, SuePaint, texture_key};
+use crate::studio::{SuePaint, texture_key};
 
 /// How strongly a palette color tints its cells of a row (1 is the color
 /// as it is; less lets the row's own color show through and darkens it).
@@ -265,16 +265,6 @@ fn wm_icon(name: &str) -> WmIcon {
     WmIcon::from_name(name).unwrap_or(WmIcon::Layers)
 }
 
-/// The keys that run `command` now, as Settings shows them; empty for
-/// none.
-pub(super) fn keys_of(cx: &AppletContext<'_>, command: &str) -> String {
-    crate::commands::shortcut_table()
-        .iter()
-        .find(|shortcut| shortcut.command == command)
-        .map(|shortcut| sue_wm::shortcuts::chords(cx.rice(), KEYS_SECTION, shortcut).to_string())
-        .unwrap_or_default()
-}
-
 /// A square button of the palette at `rect`: the icon, the name and keys
 /// in its tooltip with `why` under them, read out by name. Returns its
 /// response.
@@ -341,7 +331,7 @@ impl SuePaint {
             "palette.ruler" => (
                 tr!("set-showing-area-of-ruler"),
                 WmIcon::ToolRuler,
-                keys_of(cx, "layer.ruler.show"),
+                crate::key_lookup::all_chords(cx.rice(), "layer.ruler.show"),
                 Some(
                     self.layer_palette.ruler_menu || self.doc().is_some_and(|doc| doc.show_rulers),
                 ),
@@ -372,7 +362,7 @@ impl SuePaint {
                         .label(command)
                         .unwrap_or_else(|| command.to_owned()),
                     icon,
-                    keys_of(cx, command),
+                    crate::key_lookup::all_chords(cx.rice(), command),
                     state.checked,
                     state.enabled,
                 )

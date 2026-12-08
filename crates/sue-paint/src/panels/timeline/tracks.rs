@@ -374,7 +374,7 @@ impl SuePaint {
             let label = crate::commands::registry()
                 .label(command)
                 .unwrap_or_else(|| command.to_owned());
-            MenuItem::action(label, command).key(super::command_keys(&cx.world.rice, command))
+            MenuItem::action(label, command).key(crate::key_lookup::all_chords(&cx.world.rice, command))
         };
         let arena = &cx.world.arena;
         let mut items = Vec::new();

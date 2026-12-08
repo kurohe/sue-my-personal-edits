@@ -80,12 +80,9 @@ pub(crate) fn kind_icon(kind: &str) -> Icon {
         crate::materials::PATTERN => Icon::MaterialPattern,
         crate::materials::IMAGE => Icon::MaterialImage,
         crate::materials::TIP => Icon::MaterialBrushTip,
-        crate::materials::POSE => Icon::MaterialPose,
         crate::materials::EFFECT => Icon::ExtractLine,
         crate::materials::BALLOON => Icon::ToolBalloon,
         crate::materials::TEMPLATE => Icon::Template,
-        crate::materials::BACKGROUND => Icon::Cube,
-        crate::materials::OBJECT => Icon::ToolFigure,
         _ => Icon::Materials,
     }
 }
@@ -116,7 +113,6 @@ pub(crate) fn material_thumb(material: &crate::materials::Material, side: u32) -
     let tile = match material.placement {
         crate::materials::Placement::Fit => crate::materials::layer(material, [side, side], [0; 3]),
         crate::materials::Placement::Cover
-        | crate::materials::Placement::Pose
         | crate::materials::Placement::Layers
         | crate::materials::Placement::Model => {
             crate::materials::picture(material, [side, side], [0; 3])
@@ -195,7 +191,7 @@ impl SuePaint {
 
     /// Puts `entry` on the canvas: a picture with its middle at the picture
     /// point `at` (in the middle without one), a tone or pattern over the
-    /// whole canvas, a pose onto the figure; and notes it as used.
+    /// whole canvas; and notes it as used.
     fn paste_entry(&mut self, entry: &Entry, at: Option<[f32; 2]>, cx: &mut AppletContext<'_>) {
         let material = &entry.material;
         if material.placement == Placement::Fit {
@@ -208,8 +204,6 @@ impl SuePaint {
             if !self.paste_picture_at(cx, &name, &tile, at) {
                 return;
             }
-        } else if material.placement == Placement::Pose {
-            self.drop_pose(cx, material, at);
         } else {
             self.paste_material(cx, material);
         }

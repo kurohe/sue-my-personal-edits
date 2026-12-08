@@ -46,7 +46,7 @@ pub use audio::{
 pub use bytemap::{byte_map_tile, shannon_entropy};
 pub use formats::{
     AiffFormat, CompressedAudioFormat, DelimitedFormat, JpegFormat, JxlFormat, KeptFormat,
-    ObjFormat, PictureFileFormat, PngFormat, SueFormat, TextFormat, WavFormat,
+    PictureFileFormat, PngFormat, SueFormat, TextFormat, WavFormat,
     formats,
 };
 pub use ingest::{

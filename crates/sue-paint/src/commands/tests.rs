@@ -61,7 +61,7 @@ fn every_menu_command_is_registered() {
 /// Animation Cels and light table palettes, and the 3D drawing figure's
 /// tool property, and Quick Access's palette menu. Named one by one, so a command no one can reach cannot
 /// hide behind a prefix.
-const IN_PALETTES: [&str; 85] = [
+const IN_PALETTES: [&str; 83] = [
     "anim.camera.key",
     "anim.camera.unkey",
     "anim.light_table.reverse",
@@ -75,7 +75,6 @@ const IN_PALETTES: [&str; 85] = [
     "anim.light_table.register_general",
     "anim.light_table.deregister",
     "anim.cel.lock",
-    "figure.register_pose",
     "figure.pose_scanner",
     "figure.hand_scanner",
     "figure.hand_scanner_camera",
@@ -146,7 +145,6 @@ const IN_PALETTES: [&str; 85] = [
     "figure.object.reset_angle",
     "figure.object.reset_scale",
     "figure.body.initialize",
-    "figure.body.register",
 ];
 
 /// The palettes' code, which runs those commands by name: every source
@@ -237,7 +235,6 @@ fn every_command_can_be_reached() {
             "figure.reset",
             "figure.reset_part",
             "figure.pin",
-            "figure.model.",
             "figure.preset.",
             "figure.object.angle.",
             "figure.slider.",

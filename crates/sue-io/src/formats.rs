@@ -891,131 +891,6 @@ impl FormatHandler for DelimitedFormat {
     }
 }
 
-/// Wavefront OBJ geometry.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ObjFormat;
-
-fn obj_index(token: &str, count: usize) -> Result<u32, FormatError> {
-    let first = token.split('/').next().unwrap_or("");
-    let index: i64 = first
-        .parse()
-        .map_err(|_| FormatError::new(format!("`{token}` is not a vertex index")))?;
-    let resolved = if index < 0 {
-        count as i64 + index
-    } else {
-        index - 1
-    };
-    u32::try_from(resolved)
-        .ok()
-        .filter(|index| (*index as usize) < count)
-        .ok_or_else(|| FormatError::new(format!("vertex {index} does not exist")))
-}
-
-impl FormatHandler for ObjFormat {
-    fn info(&self) -> FormatInfo {
-        FormatInfo {
-            id: "obj",
-            name: "Wavefront OBJ model",
-            extensions: &["obj"],
-            mime: "model/obj",
-            category: "3D",
-        }
-    }
-
-    fn can_import(&self) -> bool {
-        true
-    }
-
-    fn import(
-        &self,
-        bytes: &[u8],
-        name: &str,
-        _options: &Properties,
-    ) -> Result<Bundle, FormatError> {
-        let text = std::str::from_utf8(bytes)
-            .map_err(|_| FormatError::new("the file is not UTF-8 text"))?;
-        let mut geometry = Geometry::new();
-        let mut groups = Vec::new();
-        let mut group = String::new();
-        for line in text.lines() {
-            let mut tokens = line.split_whitespace();
-            match tokens.next() {
-                Some("v") => {
-                    let mut xyz = [0.0; 3];
-                    for value in &mut xyz {
-                        *value = tokens
-                            .next()
-                            .and_then(|token| token.parse().ok())
-                            .ok_or_else(|| FormatError::new(format!("bad vertex `{line}`")))?;
-                    }
-                    geometry.add_point(xyz);
-                }
-                Some(kind @ ("f" | "l")) => {
-                    let count = geometry.points().len();
-                    let points = tokens
-                        .map(|token| obj_index(token, count))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    let prim = if kind == "f" {
-                        PrimKind::Polygon
-                    } else {
-                        PrimKind::Polyline
-                    };
-                    geometry.add_prim(prim, &points)?;
-                    groups.push(group.clone());
-                }
-                Some("o" | "g") => group = tokens.collect::<Vec<_>>().join(" "),
-                _ => {}
-            }
-        }
-        if groups.iter().any(|group| !group.is_empty()) {
-            geometry.set_attribute(Domain::Primitive, "name", AttributeData::Text(groups))?;
-        }
-        Ok(Bundle::single(
-            Entity::empty(name, class::MODEL)
-                .with_ext(geometry)
-                .with_meta(meta::FORMAT, "OBJ")
-                .with_meta(meta::BYTES, bytes.len().to_string()),
-        ))
-    }
-
-    fn can_export(&self, entity: &Entity) -> bool {
-        entity.ext::<Geometry>().is_some()
-    }
-
-    fn export(
-        &self,
-        arena: &Arena,
-        ids: &[EntityId],
-        _options: &Properties,
-    ) -> Result<Vec<u8>, FormatError> {
-        use std::fmt::Write as _;
-        let mut out = String::from("# Sue\n");
-        let mut offset = 0;
-        for id in ids {
-            let entity = arena.get_by_id(*id)?;
-            let Some(geometry) = entity.ext::<Geometry>() else {
-                continue;
-            };
-            let _ = writeln!(out, "o {}", entity.name());
-            for [x, y, z] in geometry.points() {
-                let _ = writeln!(out, "v {x} {y} {z}");
-            }
-            for prim in geometry.prims() {
-                let tag = match prim.kind {
-                    PrimKind::Polygon => "f",
-                    PrimKind::Polyline | PrimKind::Bezier { .. } => "l",
-                };
-                out.push_str(tag);
-                for point in geometry.prim_points(prim) {
-                    let _ = write!(out, " {}", point + 1 + offset);
-                }
-                out.push('\n');
-            }
-            offset += geometry.points().len() as u32;
-        }
-        Ok(out.into_bytes())
-    }
-}
 
 /// Sue's own project files.
 #[derive(Debug, Default)]
@@ -1322,7 +1197,6 @@ pub fn formats(registry: ComponentRegistry) -> FormatRegistry {
     formats.register(TextFormat::markdown());
     formats.register(DelimitedFormat::csv());
     formats.register(DelimitedFormat::tsv());
-    formats.register(ObjFormat);
     // Layered pictures: real handlers, no longer kept bytes only.
     formats.register(crate::LayeredFormat::clip());
     formats.register(crate::LayeredFormat::psd());
@@ -1432,27 +1306,7 @@ mod tests {
             .unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), csv);
 
-        let obj = "o Tri\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nl -3 -2\n";
-        let (model, model_id) = import_one(&formats, obj.as_bytes(), "tri.obj");
-        let geometry = model
-            .get_by_id(model_id)
-            .unwrap()
-            .ext::<Geometry>()
-            .unwrap();
-        assert_eq!(geometry.prims().len(), 2);
-        assert_eq!(geometry.to_mesh().triangle_count(), 1);
-        let again = formats
-            .get("obj")
-            .unwrap()
-            .export(&model, &[model_id], &Properties::new())
-            .unwrap();
-        let text = String::from_utf8(again).unwrap();
-        assert!(text.contains("f 1 2 3") && text.contains("l 1 2"));
-        assert!(
-            formats
-                .import(b"f 9 9 9", "bad.obj", &Properties::new())
-                .is_err()
-        );
+
     }
 
     #[test]

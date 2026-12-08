@@ -11,7 +11,7 @@
 //! its top and turns with the elbow at its foot, the forearm's turns
 //! with the wrist, as the bones under real skin do.
 
-use super::human::Shaped;
+use super::rig::Shaped;
 use super::{Mat3, Pose, euler};
 
 /// A part whose twist is spread along its length.
@@ -163,6 +163,7 @@ pub(crate) fn twist_of(q: Quat, axis: [f32; 3]) -> (f32, f32) {
 
 /// Where each point is along each of the twisting parts it follows (0
 /// at the joint, 1 at the bone's end; 0 for the other joints).
+#[allow(dead_code)]
 pub(crate) fn along(
     points: &[[f32; 3]],
     skin: &[[(u16, f32); 4]],
@@ -235,7 +236,7 @@ fn is_plain() -> bool {
 }
 
 /// The points of `shaped` bent to `pose`: `placed` is where each joint
-/// is and how it is turned ([`super::human::posed`]), `size` the
+/// is and how it is turned ([`super::rig::posed`]), `size` the
 /// figure's own scale.
 pub(crate) fn skinned(
     shaped: &Shaped,
@@ -436,145 +437,4 @@ pub(crate) fn skinned(
             out
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn quaternions_turn_as_their_matrices_do() {
-        for turn in [[30.0, -70.0, 110.0], [-170.0, 20.0, 5.0], [0.0, 179.0, 0.0]] {
-            let m = euler(turn);
-            let q = quat_of(&m);
-            let v = [0.3, -0.7, 0.2];
-            let (a, b) = (super::super::apply(&m, v), quat_turn(q, v));
-            for axis in 0..3 {
-                assert!((a[axis] - b[axis]).abs() < 1e-4, "{turn:?}: {a:?} {b:?}");
-            }
-        }
-        // A twist about y is read back, whatever swing follows it.
-        let q = quat_of(&super::super::mul(
-            &euler([40.0, 0.0, 0.0]),
-            &euler([0.0, 50.0, 0.0]),
-        ));
-        let (twist, swing) = twist_of(q, [0.0, 1.0, 0.0]);
-        assert!((twist.to_degrees() - 50.0).abs() < 0.01, "{twist}");
-        assert!((swing.to_degrees() - 40.0).abs() < 0.01, "{swing}");
-    }
-
-    use super::super::{Body, Kind, Pose, hand_pose, solve, surface};
-
-    /// The volume the surface encloses.
-    fn volume(pose: &Pose, body: &Body) -> f32 {
-        let surface = surface(pose, body);
-        surface
-            .indices
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .map(|t| {
-                let [a, b, c] = t.map(|i| surface.positions[i as usize]);
-                dot(a, cross(b, c)) / 6.0
-            })
-            .sum()
-    }
-
-    fn plainly<T>(run: impl FnOnce() -> T) -> T {
-        PLAIN.with(|plain| plain.set(true));
-        let out = run();
-        PLAIN.with(|plain| plain.set(false));
-        out
-    }
-
-    #[test]
-    fn bent_joints_keep_their_volume() {
-        let body = Body::default();
-        let rest = body.standing();
-        let whole = volume(&rest, &body);
-        assert!(whole > 0.04, "a body holds some liters: {whole}");
-        // Elbows and knees folded right up, the arms raised, a thigh
-        // lifted: the plain blend loses flesh at every one of them.
-        let mut bent = rest.clone();
-        bent.0[6] = [-150.0, 0.0, 0.0];
-        bent.0[9] = [-150.0, 0.0, 0.0];
-        bent.0[12] = [150.0, 0.0, 0.0];
-        bent.0[15] = [150.0, 0.0, 0.0];
-        let kept = volume(&bent, &body);
-        let lost = plainly(|| volume(&bent, &body));
-        assert!(
-            (kept - whole).abs() < (lost - whole).abs() * 0.7,
-            "whole {whole}, kept {kept}, plain {lost}"
-        );
-        assert!((kept - whole).abs() < whole * 0.016, "{kept} of {whole}");
-    }
-
-    #[test]
-    fn a_twist_is_spread_along_the_limb() {
-        let body = Body::default();
-        let rest = body.standing();
-        let mut twisted = rest.clone();
-        twisted.0[6] = [0.0, 90.0, 0.0];
-        let (before, after) = (surface(&rest, &body), surface(&twisted, &body));
-        let joints = solve(&rest, &body);
-        let (elbow, wrist) = (joints[6].0, joints[7].0);
-        let bone = unit([0, 1, 2].map(|axis| wrist[axis] - elbow[axis]));
-        // How far the skin has turned about the forearm at three
-        // places along it: none at the elbow, half way in the middle,
-        // all of it at the wrist.
-        let turned = |from: f32, to: f32, positions: &[[f32; 3]]| {
-            let mut sum = 0.0;
-            let mut count = 0.0;
-            for (p, q) in before.positions.iter().zip(positions) {
-                let rel = [0, 1, 2].map(|axis| p[axis] - elbow[axis]);
-                let along =
-                    dot(rel, bone) / dot([0, 1, 2].map(|axis| wrist[axis] - elbow[axis]), bone);
-                let out = [0, 1, 2].map(|axis| rel[axis] - bone[axis] * dot(rel, bone));
-                if along < from || along > to || dot(out, out).sqrt() > 0.06 {
-                    continue;
-                }
-                let now = [0, 1, 2].map(|axis| q[axis] - elbow[axis]);
-                let now = [0, 1, 2].map(|axis| now[axis] - bone[axis] * dot(now, bone));
-                let (a, b) = (unit(out), unit(now));
-                sum += dot(cross(a, b), bone).atan2(dot(a, b)).to_degrees().abs();
-                count += 1.0;
-            }
-            assert!(count > 5.0, "points there: {count}");
-            sum / count
-        };
-        let near = turned(0.05, 0.2, &after.positions);
-        let middle = turned(0.4, 0.6, &after.positions);
-        let far = turned(0.85, 0.98, &after.positions);
-        assert!(near < 25.0, "little at the elbow: {near}");
-        assert!(
-            (30.0..60.0).contains(&middle),
-            "half in the middle: {middle}"
-        );
-        assert!(far > 70.0, "all of it at the wrist: {far}");
-        // The plain blend turned the whole forearm at once.
-        let plain = plainly(|| surface(&twisted, &body));
-        assert!(turned(0.2, 0.35, &plain.positions) > 75.0);
-    }
-
-    #[test]
-    fn a_fist_wraps_its_thumb_over_the_fingers() {
-        let hand = Body {
-            kind: Kind::Hand,
-            ..Body::default()
-        };
-        let fist = hand_pose(&hand, 2);
-        let placed = super::super::bones(&fist, &hand);
-        // The thumb's tip lies in front of the middle finger's middle
-        // bone (out of the palm, +z), within a finger's width of it.
-        let tip = placed[15].1;
-        let (from, to) = placed[5];
-        let middle = [0, 1, 2].map(|axis| (from[axis] + to[axis]) / 2.0);
-        let far = [0, 1, 2].map(|axis| tip[axis] - middle[axis]);
-        assert!(tip[2] > middle[2], "in front: {tip:?} {middle:?}");
-        assert!(dot(far, far).sqrt() < 0.035, "{tip:?} {middle:?}");
-        // And the closed fingers draw together.
-        assert!(fist.0[1][1] > 5.0 && fist.0[10][1] < -8.0, "{:?}", fist.0);
-        let open = hand_pose(&hand, 0);
-        assert_eq!(open.0[1][1], 0.0, "an open hand's stay apart");
-    }
 }

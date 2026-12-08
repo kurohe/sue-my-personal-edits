@@ -9,7 +9,8 @@ use sue_wm::icons::Icon;
 use sue_wm::ui::{self as wm_ui, Density, Space, TextRole};
 use sue_wm::{AppletContext, Theme};
 
-use super::{TimeUnit, command_keys};
+use super::TimeUnit;
+use crate::key_lookup::all_chords;
 use crate::anim;
 use crate::studio::SuePaint;
 
@@ -31,7 +32,7 @@ impl SuePaint {
             .unwrap_or_else(|| command.to_owned())
             .trim_end_matches("...")
             .to_owned();
-        let keys = command_keys(&cx.world.rice, command);
+        let keys = all_chords(&cx.world.rice, command);
         if keys.is_empty() {
             label
         } else {
@@ -294,7 +295,7 @@ impl SuePaint {
                 .trim_end_matches("...")
                 .to_owned();
             items.push(
-                MenuItem::action(label, *command).key(super::command_keys(&cx.world.rice, command)),
+                MenuItem::action(label, *command).key(all_chords(&cx.world.rice, command)),
             );
         }
         if matches!(items.last(), Some(MenuItem::Separator)) {

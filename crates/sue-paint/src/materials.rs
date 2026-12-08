@@ -13,8 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sue_core::txn::SetProperty;
-use sue_core::{Arena, Entity, EntityId, PixelFormat, RasterTile2D, SueFile, UndoStack, Value};
+use sue_core::{Arena, Entity, EntityId, PixelFormat, RasterTile2D, Value};
 use sue_wm::icons::Icon;
 
 /// How a material goes onto a canvas.
@@ -24,13 +23,9 @@ pub enum Placement {
     Cover,
     /// It sits in the middle, shrunk to fit (pictures).
     Fit,
-    /// It goes onto a 3D drawing figure, hand or head: it poses it (pose
-    /// materials) or shapes it (body shape materials).
-    Pose,
     /// Its layers go onto the canvas (templates).
     Layers,
-    /// It goes onto the canvas as a 3D layer of its own (3D backgrounds
-    /// and objects).
+    /// It goes onto the canvas as a 3D layer of its own (3D models).
     Model,
 }
 
@@ -61,12 +56,11 @@ pub struct MaterialKinds {
 
 impl MaterialKinds {
     /// Sue Paint's own kinds: tones, patterns, pictures, brush tips,
-    /// poses and body shapes, effect lines, balloons, templates, and 3D
-    /// backgrounds and objects.
+    /// effect lines, balloons, templates, and 3D models.
     #[must_use]
     pub fn builtin() -> Self {
         let mut kinds = Self::default();
-        let own: [(&str, &str, Icon, Placement, Scan); 11] = [
+        let own: [(&str, &str, Icon, Placement, Scan); 8] = [
             (
                 TONE,
                 "Tones",
@@ -89,14 +83,6 @@ impl MaterialKinds {
                 Placement::Fit,
                 scan_tips,
             ),
-            (POSE, "Poses", Icon::Cube, Placement::Pose, scan_poses),
-            (
-                BODY,
-                "Body shapes",
-                Icon::Cube,
-                Placement::Pose,
-                scan_bodies,
-            ),
             (
                 EFFECT,
                 "Effect lines",
@@ -115,18 +101,11 @@ impl MaterialKinds {
                 scan_templates,
             ),
             (
-                BACKGROUND,
-                "3D backgrounds",
+                MODEL,
+                "3D models",
                 Icon::Cube,
                 Placement::Model,
-                |_| scan_own(BACKGROUND, Placement::Model),
-            ),
-            (
-                OBJECT,
-                "3D objects",
-                Icon::Cube,
-                Placement::Model,
-                scan_objects,
+                scan_models,
             ),
         ];
         for (id, name, glyph, placement, scan) in own {
@@ -185,10 +164,6 @@ pub const PATTERN: &str = "sue_paint.pattern";
 pub const IMAGE: &str = "sue_paint.image";
 /// Brush tips made from pictures.
 pub const TIP: &str = "sue_paint.tip";
-/// Poses of 3D drawing figures, hands and heads, kept to use again.
-pub const POSE: &str = "sue_paint.pose";
-/// Body shapes of 3D drawing figures, kept to use again.
-pub const BODY: &str = "sue_paint.body";
 /// Effect lines: focus lines, speed lines and the like, over the canvas.
 pub const EFFECT: &str = "sue_paint.effect";
 /// Balloons for the words of a comic.
@@ -196,10 +171,8 @@ pub const BALLOON: &str = "sue_paint.balloon";
 /// Templates: layers (frame borders, guides, anything) that a new canvas
 /// starts with or that go onto a canvas together.
 pub const TEMPLATE: &str = "sue_paint.template";
-/// 3D backgrounds: rooms, streets and the like, as 3D layers.
-pub const BACKGROUND: &str = "sue_paint.background3d";
-/// Small 3D objects: furniture and props, as 3D layers.
-pub const OBJECT: &str = "sue_paint.object3d";
+/// 3D models imported into the library, as 3D layers.
+pub const MODEL: &str = "sue_paint.model3d";
 /// The extension of a template file: a layered `.clip` picture, so a
 /// template can be shared and opened anywhere a `.clip` opens.
 pub const TEMPLATE_EXTENSION: &str = "clip";
@@ -245,7 +218,7 @@ impl Material {
 pub enum Source {
     /// One of Sue Paint's own, by number.
     Builtin(usize),
-    /// A registered picture.
+    /// A registered file (picture, template, or 3D model).
     File(PathBuf),
 }
 
@@ -282,11 +255,7 @@ fn scan_patterns(_: Option<&Path>) -> Vec<Material> {
 /// the `.clip` files in `templates/`.
 fn scan_templates(folder: Option<&Path>) -> Vec<Material> {
     let mut found = scan_own(TEMPLATE, Placement::Layers);
-    let mut files = scan_files(folder, "templates", TEMPLATE_EXTENSION, TEMPLATE);
-    for file in &mut files {
-        file.placement = Placement::Layers;
-    }
-    found.extend(files);
+    found.extend(scan_files(folder, "templates", TEMPLATE_EXTENSION, TEMPLATE, Placement::Layers));
     found
 }
 
@@ -298,50 +267,96 @@ fn scan_tips(folder: Option<&Path>) -> Vec<Material> {
     scan_pngs(folder.map(|folder| folder.join("tips")), TIP)
 }
 
-fn scan_poses(folder: Option<&Path>) -> Vec<Material> {
-    let mut found = scan_own(POSE, Placement::Pose);
-    found.extend(scan_files(folder, "poses", "pose", POSE));
-    found
-}
-
-fn scan_bodies(folder: Option<&Path>) -> Vec<Material> {
-    scan_files(folder, "bodies", "body", BODY)
-}
-
-/// Sue Paint's own 3D objects, then the models people imported (kept in
-/// the `models` folder to use again).
-fn scan_objects(folder: Option<&Path>) -> Vec<Material> {
-    let mut found = scan_own(OBJECT, Placement::Model);
+/// The 3D models people imported (kept in the `models` folder to use
+/// again).
+fn scan_models(folder: Option<&Path>) -> Vec<Material> {
+    let mut found = Vec::new();
     for extension in crate::model3d::EXTENSIONS {
-        found.extend(
-            scan_files(folder, "models", extension, OBJECT)
-                .into_iter()
-                .map(|material| Material {
-                    placement: Placement::Model,
-                    ..material
-                }),
-        );
+        found.extend(scan_files(folder, "models", extension, MODEL, Placement::Model));
     }
     found
 }
 
-/// Keeps the 3D model file at `path` in Sue Paint's `folder` as a 3D
-/// object material, to use again; returns its file there. A file that
-/// is there already (the same name) is left as it is.
+/// Keeps the PNG picture at `from` in Sue Paint's `folder` as a material
+/// of `kind`: a brush tip goes to `tips/`, any other picture to
+/// `materials/`, where the scans find it. A file that is there already
+/// (the same name) is left as it is; returns its file there.
 ///
 /// # Errors
-/// If it will not copy.
-pub fn register_model(folder: &Path, path: &Path) -> Result<PathBuf, String> {
-    let dir = folder.join("models");
-    let name = path.file_name().ok_or_else(|| tr!("file-has-no-model"))?;
+/// If it is not a PNG picture, or it will not copy.
+pub fn add_file(folder: &Path, kind: &str, from: &Path) -> Result<PathBuf, String> {
+    if !from
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+    {
+        return Err(format!("{} is not a PNG picture", from.display()));
+    }
+    let name = from
+        .file_name()
+        .ok_or_else(|| format!("{} has no file name", from.display()))?;
+    let dir = folder.join(if kind == TIP { "tips" } else { "materials" });
     let kept = dir.join(name);
-    if kept.exists() || path.parent() == Some(dir.as_path()) {
+    if kept.exists() {
         return Ok(kept);
     }
     sue_platform::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    let bytes = sue_platform::fs::read(path).map_err(|error| error.to_string())?;
+    let bytes = sue_platform::fs::read(from).map_err(|error| error.to_string())?;
     sue_platform::write_atomic(&kept, &bytes).map_err(|error| error.to_string())?;
     Ok(kept)
+}
+
+/// Whether `path` is a 3D model file Sue Paint imports (glTF or GLB).
+#[must_use]
+pub fn is_model_file(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| {
+        crate::model3d::EXTENSIONS
+            .iter()
+            .any(|known| ext.eq_ignore_ascii_case(known))
+    })
+}
+
+/// Keeps the 3D model file at `path` in Sue Paint's `folder` as a 3D
+/// model material, to use again; returns its file there.
+///
+/// The file is read as a model first, so one that is not a model is
+/// refused before anything is copied. What is kept is the model as one
+/// self-contained `.glb` (a `.gltf` with its buffers beside it is made
+/// whole), so the material needs nothing beside it. A model already kept
+/// under the same name is kept once; a different model with the same
+/// name is kept beside it under a free name, never in its place.
+///
+/// # Errors
+/// If the file is not a model, or it will not be kept.
+pub fn register_model(folder: &Path, path: &Path) -> Result<PathBuf, String> {
+    let dir = folder.join("models");
+    // A model already in the models folder is one of them.
+    if path.parent() == Some(dir.as_path()) {
+        return Ok(path.to_path_buf());
+    }
+    let entity = model_file(path)?;
+    let (glb, _) = crate::model3d::file_of(&entity).ok_or_else(|| tr!("file-has-no-model"))?;
+    let stem = path.file_stem().map_or_else(
+        || tr!("model"),
+        |stem| safe_name(&stem.to_string_lossy()),
+    );
+    sue_platform::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let mut number = 1_u32;
+    loop {
+        let name = if number == 1 {
+            format!("{stem}.glb")
+        } else {
+            format!("{stem} {number}.glb")
+        };
+        let kept = dir.join(name);
+        if !kept.exists() {
+            sue_platform::write_atomic(&kept, glb).map_err(|error| error.to_string())?;
+            return Ok(kept);
+        }
+        if sue_platform::fs::read(&kept).is_ok_and(|bytes| bytes.as_slice() == glb) {
+            return Ok(kept);
+        }
+        number += 1;
+    }
 }
 
 /// The model in the 3D file at `path` (glTF, GLB or OBJ), named after
@@ -372,8 +387,14 @@ pub fn model_file(path: &Path) -> Result<Entity, String> {
 }
 
 /// The files ending in `.<extension>` in `dir` of `folder` as materials of
-/// `kind` that go onto a 3D layer, by name.
-fn scan_files(folder: Option<&Path>, dir: &str, extension: &str, kind: &str) -> Vec<Material> {
+/// `kind` with `placement`, by name.
+fn scan_files(
+    folder: Option<&Path>,
+    dir: &str,
+    extension: &str,
+    kind: &str,
+    placement: Placement,
+) -> Vec<Material> {
     let Some(entries) = folder
         .map(|folder| folder.join(dir))
         .and_then(|dir| sue_platform::list_dir(&dir, true).ok())
@@ -397,91 +418,24 @@ fn scan_files(folder: Option<&Path>, dir: &str, extension: &str, kind: &str) -> 
                 |stem| stem.to_string_lossy().into_owned(),
             ),
             kind: kind.to_owned(),
-            placement: Placement::Pose,
+            placement,
             source: Source::File(path),
         })
         .collect()
 }
 
-/// A pose material's figure kind and pose, read from its file: the kind's
-/// name on the first line, the pose ([`crate::figure::Pose::to_text`]) on
-/// the second.
+/// The tags typed for a material, as the library keeps them: split at
+/// commas, trimmed, with no empty tag and none twice (a tag that is the
+/// same in another case is the same tag, and the first one typed stays).
 #[must_use]
-pub fn pose_of(material: &Material) -> Option<(crate::figure::Kind, crate::figure::Pose)> {
-    let path = match &material.source {
-        Source::Builtin(index) => {
-            let Some((_, _, Art::Pose(kind, preset))) = OWN.get(*index) else {
-                return None;
-            };
-            let body = crate::figure::Body {
-                kind: *kind,
-                ..crate::figure::Body::default()
-            };
-            return Some((*kind, body.preset(*preset)));
+pub fn tags_of(typed: &str) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    for tag in typed.split(',').map(str::trim).filter(|tag| !tag.is_empty()) {
+        if !tags.iter().any(|kept| kept.to_lowercase() == tag.to_lowercase()) {
+            tags.push(tag.to_owned());
         }
-        Source::File(path) => path,
-    };
-    let text = String::from_utf8(sue_platform::fs::read(path).ok()?).ok()?;
-    let mut lines = text.lines();
-    let kind = crate::figure::Kind::from_key(lines.next()?.trim());
-    let count = crate::figure::Body {
-        kind,
-        ..crate::figure::Body::default()
     }
-    .joints()
-    .len();
-    Some((
-        kind,
-        crate::figure::Pose::from_text_for(lines.next()?.trim(), count),
-    ))
-}
-
-/// Keeps `pose` of a figure of `kind` as a pose material named `name` in
-/// Sue Paint's `folder`; returns its file.
-///
-/// # Errors
-/// If it will not write.
-pub fn register_pose(
-    folder: &Path,
-    name: &str,
-    kind: crate::figure::Kind,
-    pose: &crate::figure::Pose,
-) -> Result<PathBuf, String> {
-    let dir = folder.join("poses");
-    sue_platform::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    let path = dir.join(format!("{}.pose", safe_name(name)));
-    let text = format!("{}\n{}\n", kind.key(), pose.to_text());
-    sue_platform::write_atomic(&path, text.as_bytes()).map_err(|error| error.to_string())?;
-    Ok(path)
-}
-
-/// A body shape material's body shape, read from its file
-/// ([`crate::figure::Body::shape_text`]).
-#[must_use]
-pub fn body_of(material: &Material) -> Option<crate::figure::Body> {
-    let Source::File(path) = &material.source else {
-        return None;
-    };
-    let text = String::from_utf8(sue_platform::fs::read(path).ok()?).ok()?;
-    crate::figure::Body::default().with_shape_text(&text)
-}
-
-/// Keeps `body`'s shape as a body shape material named `name` in Sue
-/// Paint's `folder`; returns its file.
-///
-/// # Errors
-/// If it will not write.
-pub fn register_body(
-    folder: &Path,
-    name: &str,
-    body: &crate::figure::Body,
-) -> Result<PathBuf, String> {
-    let dir = folder.join("bodies");
-    sue_platform::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    let path = dir.join(format!("{}.body", safe_name(name)));
-    sue_platform::write_atomic(&path, body.shape_text().as_bytes())
-        .map_err(|error| error.to_string())?;
-    Ok(path)
+    tags
 }
 
 /// `name` made fit for a file name.
@@ -605,33 +559,13 @@ fn draw_frames(size: [u32; 2], layout: usize) -> Option<RasterTile2D> {
     RasterTile2D::from_bytes(w, h, PixelFormat::Rgba8, pixels).ok()
 }
 
-/// The model of a 3D background or object material: a model entity
-/// named after it.
+/// The model of a 3D model material: a model entity imported from its file.
 #[must_use]
 pub fn model_of(material: &Material) -> Option<Entity> {
-    let index = match &material.source {
-        Source::Builtin(index) => *index,
-        // A model people imported.
-        Source::File(path) => return model_file(path).ok(),
-    };
-    let (_, _, Art::Model(build)) = OWN.get(index)? else {
+    let Source::File(path) = &material.source else {
         return None;
     };
-    Some(Entity::empty(crate::localize(&material.name), sue_model::class::MODEL).with_ext(build()))
-}
-
-/// How the 3D layer of a 3D background material is looked into: from
-/// inside, where a person would stand. `None` for any other material (a
-/// small object is looked at from a corner above, as a new 3D layer is).
-#[must_use]
-pub fn view_of(material: &Material) -> Option<crate::three::View3D> {
-    let Source::Builtin(index) = material.source else {
-        return None;
-    };
-    match OWN.get(index)? {
-        (_, kind, Art::Model(build)) if *kind == BACKGROUND => Some(own::eye_view(&build(), 60.0)),
-        _ => None,
-    }
+    model_file(path).ok()
 }
 
 /// The frame layout of one of Sue Paint's frame templates.
@@ -658,23 +592,10 @@ pub fn picture(material: &Material, size: [u32; 2], color: [u8; 3]) -> Option<Ra
                 Some(draw_framed(size, color, ink))
             }
             Art::Framed { aspect, ink } => Some(draw_framed(box_in(size, aspect), color, ink)),
-            Art::Pose(..) => posed(material, size),
-            Art::Model(build) => {
-                // A background is looked into as it lands, from inside; an
-                // object from a corner above.
-                let view = view_of(material).unwrap_or(crate::three::View3D {
-                    yaw: 32.0,
-                    pitch: 22.0,
-                    ..crate::three::View3D::default()
-                });
-                let buffers = crate::three::render_buffers(&build().to_mesh(), &view, size);
-                crate::three::draw(&buffers, &view)
-            }
             Art::Frames(layout) => {
                 draw_frames(box_in(size, std::f32::consts::FRAC_1_SQRT_2), layout)
             }
         },
-        Source::File(_) if material.placement == Placement::Pose => posed(material, size),
         Source::File(path) if material.placement == Placement::Model => {
             // A model people imported, from a corner above.
             let model = model_file(path).ok()?;
@@ -709,29 +630,6 @@ pub fn picture(material: &Material, size: [u32; 2], color: [u8; 3]) -> Option<Ra
             sue_io::decode_png(&bytes).ok().map(|decoded| decoded.tile)
         }
     }
-}
-
-/// A pose or body shape material: the posed figure, or the body shape
-/// standing, drawn at `size`.
-fn posed(material: &Material, size: [u32; 2]) -> Option<RasterTile2D> {
-    let (pose, body) = if material.kind == BODY {
-        (crate::figure::Pose::default(), body_of(material)?)
-    } else {
-        let (kind, pose) = pose_of(material)?;
-        let body = crate::figure::Body {
-            kind,
-            ..crate::figure::Body::default()
-        };
-        (pose, body)
-    };
-    let view = crate::three::View3D {
-        yaw: 18.0,
-        pitch: 6.0,
-        distance: 4.4,
-        ..crate::three::View3D::default()
-    };
-    let buffers = crate::figure::render(&pose, &body, &view, size);
-    crate::three::draw(&buffers, &view)
 }
 
 /// The layer that puts `material` on a `size` canvas: tones and patterns
@@ -904,464 +802,153 @@ pub struct Entry {
     pub tags: Vec<String>,
 }
 
-/// Every material found, as entities of an arena of its own: their kind,
-/// favorite and use are properties, changed through transactions on the
-/// library's own history, and kept in the materials location so the ids
-/// and favorites survive a restart.
-#[derive(Debug)]
+/// The materials of every kind found in a folder, each kept with its
+/// favorite, when it was used, when it was added and its tags. Each
+/// material is an entity of the library's own arena, so those are its
+/// properties.
+#[derive(Debug, Default)]
 pub struct Library {
     arena: Arena,
-    history: UndoStack<Arena>,
-    materials: Vec<(EntityId, Material)>,
-    folder: Option<PathBuf>,
+    items: Vec<(EntityId, Material)>,
 }
 
 impl Library {
-    /// Finds every material of `kinds` in `folder`, keeping the entities,
-    /// favorites and use an earlier run kept there.
+    /// Finds the materials of every kind in `folder` (the materials
+    /// location) and makes one entity for each.
     #[must_use]
     pub fn scan(kinds: &MaterialKinds, folder: Option<&Path>) -> Self {
-        let kept: Vec<Entity> = folder
-            .and_then(|folder| sue_platform::fs::read(folder.join(LIBRARY_FILE)).ok())
-            .and_then(|bytes| SueFile::from_bytes(&bytes).ok())
-            .and_then(|file| file.arena(&sue_model::registry()).ok())
-            .map(|arena| {
-                arena
-                    .iter()
-                    .filter(|(_, entity)| entity.class() == CLASS)
-                    .map(|(_, entity)| entity.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut arena = Arena::new();
-        let mut materials = Vec::new();
+        let mut library = Self::default();
         for material in kinds.scan(folder) {
-            let key = material.key();
-            let entity = match kept.iter().find(|entity| {
-                entity.property(SOURCE_KEY).and_then(Value::as_str) == Some(key.as_str())
-            }) {
-                Some(entity) => entity.clone(),
-                None => {
-                    let added = match &material.source {
-                        Source::File(path) => sue_platform::fs::metadata(path)
-                            .ok()
-                            .and_then(|metadata| metadata.modified())
-                            .and_then(|time| {
-                                time.duration_since(sue_platform::time::UNIX_EPOCH).ok()
-                            })
-                            .map_or(0, |since| i64::try_from(since.as_secs()).unwrap_or(0)),
-                        Source::Builtin(_) => 0,
-                    };
-                    Entity::empty(material.name.clone(), CLASS)
-                        .with_property(SOURCE_KEY, key)
-                        .with_property(ADDED_KEY, added)
-                }
-            }
-            .with_property(KIND_KEY, material.kind.clone());
-            let id = entity.id();
-            if arena.insert_keep_id(entity).is_ok() {
-                materials.push((id, material));
+            let entity = Entity::empty(material.name.clone(), CLASS)
+                .with_property(FAVORITE_KEY, Value::Bool(false))
+                .with_property(USED_KEY, Value::Int(0))
+                .with_property(ADDED_KEY, Value::Int(0))
+                .with_property(TAGS_KEY, Value::Text(String::new()));
+            let handle = library.arena.insert(entity);
+            if let Ok(entity) = library.arena.get(handle) {
+                library.items.push((entity.id(), material));
             }
         }
-        Self {
-            arena,
-            history: UndoStack::new(),
-            materials,
-            folder: folder.map(Path::to_path_buf),
-        }
+        library
     }
 
-    /// The library's arena.
-    #[must_use]
-    pub fn arena(&self) -> &Arena {
-        &self.arena
-    }
-
-    /// Every material, as found.
+    /// Every material of the library, in the order it was found.
     #[must_use]
     pub fn entries(&self) -> Vec<Entry> {
-        self.materials
+        self.items
             .iter()
             .filter_map(|(id, material)| {
                 let entity = self.arena.get_by_id(*id).ok()?;
-                let int = |key: &str| entity.property(key).and_then(Value::as_i64).unwrap_or(0);
                 Some(Entry {
                     id: *id,
                     material: material.clone(),
-                    favorite: entity
-                        .property(FAVORITE_KEY)
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                    used: int(USED_KEY),
-                    added: int(ADDED_KEY),
-                    tags: entity
-                        .property(TAGS_KEY)
-                        .and_then(Value::as_str)
-                        .map(tags_of)
-                        .unwrap_or_default(),
+                    favorite: matches!(entity.property(FAVORITE_KEY), Some(Value::Bool(true))),
+                    used: int_of(entity, USED_KEY),
+                    added: int_of(entity, ADDED_KEY),
+                    tags: text_of(entity, TAGS_KEY)
+                        .split(", ")
+                        .filter(|tag| !tag.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
                 })
             })
             .collect()
     }
 
-    /// The material of entity `id`.
+    /// The material of the library with `id`.
     #[must_use]
     pub fn material(&self, id: EntityId) -> Option<&Material> {
-        self.materials
+        self.items
             .iter()
-            .find(|(of, _)| *of == id)
+            .find(|(known, _)| *known == id)
             .map(|(_, material)| material)
     }
 
-    /// Makes `id` a favorite (`on`) or not, and keeps it.
+    /// Notes that the material with `id` was used at `now` (seconds since
+    /// the Unix epoch).
     ///
     /// # Errors
-    /// If it is not in the library or the library cannot be written.
-    pub fn set_favorite(&mut self, id: EntityId, on: bool) -> Result<(), String> {
-        self.set(id, FAVORITE_KEY, Value::Bool(on))
-    }
-
-    /// Notes that `id` was used at `now` (seconds since 1970).
-    ///
-    /// # Errors
-    /// If it is not in the library or the library cannot be written.
+    /// If there is no such material in the library.
     pub fn used(&mut self, id: EntityId, now: u64) -> Result<(), String> {
-        self.set(
-            id,
-            USED_KEY,
-            Value::Int(i64::try_from(now).unwrap_or(i64::MAX)),
-        )
+        let now = i64::try_from(now).unwrap_or(i64::MAX);
+        self.write(id, USED_KEY, Value::Int(now))
     }
 
-    /// Tags `id` with `tags` (words, told apart by commas), and keeps
-    /// them. One step of the library's own history.
+    /// Makes the material with `id` a favorite, or not.
     ///
     /// # Errors
-    /// If it is not in the library or the library cannot be written.
+    /// If there is no such material in the library.
+    pub fn set_favorite(&mut self, id: EntityId, on: bool) -> Result<(), String> {
+        self.write(id, FAVORITE_KEY, Value::Bool(on))
+    }
+
+    /// Sets the tags of the material with `id`.
+    ///
+    /// # Errors
+    /// If there is no such material in the library.
     pub fn set_tags(&mut self, id: EntityId, tags: &[String]) -> Result<(), String> {
-        self.set(id, TAGS_KEY, Value::Text(tags.join(", ")))
+        self.write(id, TAGS_KEY, Value::Text(tags.join(", ")))
     }
 
-    fn set(&mut self, id: EntityId, key: &str, value: Value) -> Result<(), String> {
-        self.history
-            .apply(&mut self.arena, SetProperty::new(id, key, value))
-            .map_err(|error| error.to_string())?;
-        self.save()
-    }
-
-    /// Takes back the last change (`redo` puts it back). Returns `true`
-    /// if there was one.
-    ///
-    /// # Errors
-    /// If the change cannot be reverted or the library written.
-    pub fn undo(&mut self, redo: bool) -> Result<bool, String> {
-        let done = if redo {
-            self.history.redo(&mut self.arena)
-        } else {
-            self.history.undo(&mut self.arena)
-        }
-        .map_err(|error| error.to_string())?;
-        self.save()?;
-        Ok(done)
-    }
-
-    /// Writes the library's entities into the materials location.
-    ///
-    /// # Errors
-    /// If the file cannot be written.
-    pub fn save(&self) -> Result<(), String> {
-        let Some(folder) = &self.folder else {
-            return Ok(());
-        };
-        let mut file = SueFile::new();
-        file.set_arena(&self.arena);
-        sue_platform::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-        sue_platform::write_atomic(&folder.join(LIBRARY_FILE), &file.to_bytes())
-            .map_err(|error| error.to_string())
+    fn write(&mut self, id: EntityId, key: &str, value: Value) -> Result<(), String> {
+        let entity = self
+            .arena
+            .get_by_id_mut(id)
+            .map_err(|_| "the material is not in the library".to_owned())?;
+        entity.properties_mut().set(key, value);
+        Ok(())
     }
 }
 
-/// The tags of a comma separated list: each trimmed, empty ones and
-/// repeats left out.
-#[must_use]
-pub fn tags_of(text: &str) -> Vec<String> {
-    let mut tags: Vec<String> = Vec::new();
-    for tag in text.split(',').map(str::trim).filter(|tag| !tag.is_empty()) {
-        if !tags.iter().any(|known| known.eq_ignore_ascii_case(tag)) {
-            tags.push(tag.to_owned());
-        }
+/// The whole number under `key` of `entity`, 0 when there is none.
+fn int_of(entity: &Entity, key: &str) -> i64 {
+    match entity.property(key) {
+        Some(Value::Int(number)) => *number,
+        _ => 0,
     }
-    tags
 }
 
-/// Copies the picture file `from` into the materials location as a
-/// material of `kind` (images or brush tips), under a name not taken.
-///
-/// # Errors
-/// If it is not a PNG or cannot be copied.
-pub fn add_file(folder: &Path, kind: &str, from: &Path) -> Result<PathBuf, String> {
-    let png = from
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"));
-    if !png {
-        return Err(tr!("materials-are-png-files"));
+/// The text under `key` of `entity`, empty when there is none.
+fn text_of(entity: &Entity, key: &str) -> String {
+    match entity.property(key) {
+        Some(Value::Text(text)) => text.clone(),
+        _ => String::new(),
     }
-    let dir = folder.join(if kind == TIP { "tips" } else { "materials" });
-    sue_platform::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    let name = from
-        .file_name()
-        .map_or_else(|| "material.png".into(), |name| name.to_os_string());
-    let mut to = dir.join(&name);
-    let stem = to
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut n = 2;
-    while sue_platform::fs::exists(&to) {
-        to = dir.join(format!("{stem} ({n}).png"));
-        n += 1;
-    }
-    let bytes = sue_platform::fs::read(from).map_err(|error| error.to_string())?;
-    sue_platform::write_atomic(&to, &bytes).map_err(|error| error.to_string())?;
-    Ok(to)
 }
 
 #[cfg(test)]
-mod tests {
+mod model_import_tests {
     use super::*;
 
-    fn coverage(tile: &RasterTile2D) -> f32 {
-        let bytes = tile.bytes().unwrap();
-        bytes
-            .chunks(4)
-            .map(|pixel| f32::from(pixel[3]) / 255.0)
-            .sum::<f32>()
-            / (bytes.len() / 4) as f32
-    }
-
-    /// Every one of Sue Paint's own materials drawn on one sheet, for a
-    /// person to look at: written to the folder `SUE_REVIEW_DIR` names
-    /// (`cargo test -p sue-paint review_sheet -- --ignored`).
-    #[test]
-    #[ignore = "writes a picture for review"]
-    fn review_sheet_of_sue_paints_own_materials() {
-        let Some(dir) = std::env::var_os("SUE_REVIEW_DIR") else {
-            return;
-        };
-        let own: Vec<Material> = library(None)
-            .into_iter()
-            .filter(|material| matches!(material.source, Source::Builtin(_)))
-            .collect();
-        let (cell, columns) = (144_u32, 10_u32);
-        let rows = (own.len() as u32).div_ceil(columns);
-        let (w, h) = (cell * columns, cell * rows);
-        let mut sheet = vec![255_u8; (w * h * 4) as usize];
-        for (index, material) in own.iter().enumerate() {
-            let size = [cell - 8, cell - 8];
-            let tile = match material.placement {
-                Placement::Fit => layer(material, size, [0; 3]),
-                _ => picture(material, size, [0; 3]),
-            }
-            .unwrap_or_else(|| panic!("{} draws", material.name));
-            let tile = crate::doc::fitted(&tile, size).unwrap_or(tile);
-            let bytes = tile.bytes().unwrap();
-            let (x0, y0) = (
-                (index as u32 % columns) * cell + 4,
-                (index as u32 / columns) * cell + 4,
-            );
-            for y in 0..tile.height() {
-                for x in 0..tile.width() {
-                    let from = ((y * tile.width() + x) * 4) as usize;
-                    let to = (((y0 + y) * w + x0 + x) * 4) as usize;
-                    let alpha = u32::from(bytes[from + 3]);
-                    for channel in 0..3 {
-                        let under = u32::from(sheet[to + channel]);
-                        sheet[to + channel] = ((u32::from(bytes[from + channel]) * alpha
-                            + under * (255 - alpha))
-                            / 255) as u8;
-                    }
-                }
-            }
-        }
-        let png = sue_io::encode_png_rgba(w, h, &sheet).unwrap();
-        let path = std::path::Path::new(&dir).join("own-materials.png");
-        sue_platform::fs::write(&path, png).unwrap();
-        // The effect lines at a canvas's own shape.
-        for name in [
-            "Focus lines",
-            "Speed lines",
-            "Flash",
-            "Gloom lines",
-            "Dot gradation",
-        ] {
-            let material = own.iter().find(|material| material.name == name).unwrap();
-            let tile = picture(material, [480, 320], [0; 3]).unwrap();
-            let mut flat = tile.bytes().unwrap().to_vec();
-            for pixel in flat.chunks_mut(4) {
-                let alpha = u32::from(pixel[3]);
-                for value in pixel.iter_mut().take(3) {
-                    *value = ((u32::from(*value) * alpha + 255 * (255 - alpha)) / 255) as u8;
-                }
-                pixel[3] = 255;
-            }
-            let png = sue_io::encode_png_rgba(480, 320, &flat).unwrap();
-            let file = name.to_lowercase().replace(' ', "-");
-            sue_platform::fs::write(std::path::Path::new(&dir).join(format!("{file}.png")), png)
-                .unwrap();
-        }
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sue-materials-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a scratch folder");
+        dir
     }
 
     #[test]
-    fn poses_register_as_materials_and_come_back() {
-        use crate::figure::{Body, Kind};
-        let folder = std::env::temp_dir().join(format!("sue-poses-{}", std::process::id()));
-        let _ = sue_platform::fs::remove_dir_all(&folder);
-        let hand = Body {
-            kind: Kind::Hand,
-            ..Body::default()
-        };
-        let fist = hand.preset(2);
-        let path = register_pose(&folder, "Hand pose 1", Kind::Hand, &fist).unwrap();
-        assert_eq!(path, folder.join("poses").join("Hand pose 1.pose"));
-        let found: Vec<Material> = library(Some(&folder))
-            .into_iter()
-            .filter(|material| material.kind == POSE && material.removable())
-            .collect();
+    fn a_skinned_gltf_is_kept_as_one_model_material_and_found_again() {
+        let root = scratch("kept");
+        let from = root.join("Post.gltf");
+        std::fs::write(&from, crate::model3d::sample::post_gltf()).expect("writes the model");
+        let kept = register_model(&root, &from).expect("kept");
+        assert_eq!(kept, root.join("models").join("Post.glb"));
+        // The same model again is kept once, not twice.
+        assert_eq!(register_model(&root, &from).expect("again"), kept);
+        let found = scan_models(Some(&root));
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].name, "Hand pose 1");
-        assert_eq!(found[0].placement, Placement::Pose);
-        assert_eq!(pose_of(&found[0]), Some((Kind::Hand, fist)));
-        // Its thumbnail is the posed hand, drawn.
-        let thumb = picture(&found[0], [64, 64], [0; 3]).unwrap();
-        assert!(coverage(&thumb) > 0.05, "{}", coverage(&thumb));
-        let _ = sue_platform::fs::remove_dir_all(&folder);
+        assert_eq!(found[0].name, "Post");
+        assert_eq!(found[0].placement, Placement::Model);
+        assert!(model_of(&found[0]).is_some(), "the kept model reads back");
     }
 
     #[test]
-    fn tones_cover_their_share_and_pictures_register_and_place() {
-        let library = library(None);
-        assert!(library.iter().any(|material| material.kind == TONE));
-        assert!(library.iter().any(|material| material.kind == PATTERN));
-        // A 30% dot tone covers about 30% of the canvas, in its color.
-        let dot = library
-            .iter()
-            .find(|material| material.name == "Dot 30%")
-            .unwrap();
-        let tone = layer(dot, [256, 256], [10, 20, 30]).unwrap();
-        assert_eq!((tone.width(), tone.height()), (256, 256));
-        let share = coverage(&tone);
-        assert!((share - 0.3).abs() < 0.04, "{share}");
-        assert_eq!(&tone.bytes().unwrap()[..3], &[10, 20, 30]);
-
-        // A picture registered is cut to what it covers and comes back.
-        let folder = std::env::temp_dir().join(format!("sue-materials-{}", std::process::id()));
-        let _ = sue_platform::fs::remove_dir_all(&folder);
-        let mut pixels = vec![0_u8; 40 * 30 * 4];
-        for y in 10..20 {
-            for x in 5..25 {
-                pixels[(y * 40 + x) * 4..][..4].copy_from_slice(&[200, 0, 0, 255]);
-            }
-        }
-        let tile = RasterTile2D::from_bytes(40, 30, PixelFormat::Rgba8, pixels).unwrap();
-        let empty = RasterTile2D::new(4, 4, PixelFormat::Rgba8).unwrap();
-        assert!(register(&folder, "Nothing", &empty).is_err());
-        register(&folder, "Red / box", &tile).unwrap();
-        let mine: Vec<Material> = super::library(Some(&folder))
-            .into_iter()
-            .filter(|material| material.kind == IMAGE)
-            .collect();
-        assert_eq!(mine.len(), 1);
-        assert_eq!(mine[0].name, "Red _ box");
-        let back = picture(&mine[0], [0, 0], [0; 3]).unwrap();
-        assert_eq!((back.width(), back.height()), (20, 10));
-        // Placed in the middle of a canvas.
-        let placed = layer(&mine[0], [100, 50], [0; 3]).unwrap();
-        let at = |x: usize, y: usize| placed.bytes().unwrap()[(y * 100 + x) * 4 + 3];
-        assert_eq!(at(50, 25), 255);
-        assert_eq!(at(5, 5), 0);
-        let _ = sue_platform::fs::remove_dir_all(&folder);
-    }
-
-    #[test]
-    fn kinds_register_once_and_the_library_keeps_favorites_and_ids() {
-        let mut kinds = MaterialKinds::builtin();
-        let tones = kinds.get(TONE).unwrap().clone();
-        assert!(kinds.register(tones).is_err());
-        kinds
-            .register(MaterialKind {
-                id: "test.nothing".to_owned(),
-                name: "Nothing".to_owned(),
-                glyph: Icon::Cube,
-                placement: Placement::Fit,
-                scan: |_| Vec::new(),
-            })
-            .unwrap();
-        // Tones, patterns, images, brush tips, poses, body shapes, effect
-        // lines, balloons, templates, 3D backgrounds and objects, and the
-        // new one.
-        assert_eq!(kinds.iter().count(), 12);
-
-        let folder = std::env::temp_dir().join(format!("sue-library-{}", std::process::id()));
-        let _ = sue_platform::fs::remove_dir_all(&folder);
-        let mut pixels = vec![0_u8; 8 * 8 * 4];
-        pixels[3] = 255;
-        let tile = RasterTile2D::from_bytes(8, 8, PixelFormat::Rgba8, pixels).unwrap();
-        register(&folder, "Mine", &tile).unwrap();
-        let mut library = Library::scan(&kinds, Some(&folder));
-        let entries = library.entries();
-        assert!(entries.iter().any(|entry| entry.material.kind == TONE));
-        let mine = entries
-            .iter()
-            .find(|entry| entry.material.name == "Mine")
-            .unwrap()
-            .clone();
-        assert!(mine.material.removable() && mine.added > 0);
-        let entity = library.arena().get_by_id(mine.id).unwrap();
-        assert_eq!(entity.class(), CLASS);
-        assert_eq!(
-            entity.property(KIND_KEY).and_then(Value::as_str),
-            Some(IMAGE)
-        );
-
-        // A favorite is a transaction: undone and redone, and kept.
-        library.set_favorite(mine.id, true).unwrap();
-        library.used(mine.id, 1_000).unwrap();
-        assert!(library.undo(false).unwrap());
-        assert_eq!(
-            library
-                .entries()
-                .iter()
-                .find(|entry| entry.id == mine.id)
-                .unwrap()
-                .used,
-            0
-        );
-        assert!(library.undo(true).unwrap());
-        let again = Library::scan(&kinds, Some(&folder));
-        let back = again
-            .entries()
-            .into_iter()
-            .find(|entry| entry.material.name == "Mine")
-            .unwrap();
-        assert_eq!(back.id, mine.id, "the entity keeps its id");
-        assert!(back.favorite);
-        assert_eq!(back.used, 1_000);
-
-        // A PNG copies in under a free name; anything else does not.
-        let copied = add_file(&folder, TIP, &folder.join("materials").join("Mine.png")).unwrap();
-        assert!(copied.ends_with("tips/Mine.png") || copied.ends_with("tips\\Mine.png"));
-        let twice = add_file(&folder, TIP, &copied).unwrap();
-        assert!(twice.to_string_lossy().contains("Mine (2)"));
-        assert!(add_file(&folder, IMAGE, Path::new("notes.txt")).is_err());
-        let found = Library::scan(&kinds, Some(&folder));
-        assert_eq!(
-            found
-                .entries()
-                .iter()
-                .filter(|entry| entry.material.kind == TIP)
-                .count(),
-            2
-        );
-        let _ = sue_platform::fs::remove_dir_all(&folder);
+    fn a_file_that_is_not_a_model_is_refused_before_anything_is_kept() {
+        let root = scratch("refused");
+        let from = root.join("notes.glb");
+        std::fs::write(&from, b"not a model").expect("writes the file");
+        assert!(register_model(&root, &from).is_err());
+        assert!(!root.join("models").exists());
     }
 }

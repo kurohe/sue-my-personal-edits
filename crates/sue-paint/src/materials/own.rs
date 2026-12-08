@@ -1,15 +1,11 @@
 //! Sue Paint's own materials: screentones, patterns, effect lines,
-//! balloons, frame templates, poses and 3D backgrounds and objects.
+//! balloons and frame templates.
 //!
 //! Every one is made here, by a formula or by building its shape: none
 //! is drawn from or traced over another program's materials (rule 10 of
 //! the 0.0.8 plan). Tones and patterns are ink a pixel, repeated over any
 //! size; effect lines and balloons are drawn whole into a box, smooth at
 //! every size, with their outline in the drawing color over white paper.
-
-use sue_model::{Geometry, PrimKind};
-
-use crate::figure::Kind;
 
 /// How one of Sue Paint's own materials is made.
 #[derive(Clone, Copy)]
@@ -25,10 +21,6 @@ pub(crate) enum Art {
         aspect: f32,
         ink: fn(f32, f32, f32, f32) -> [f32; 2],
     },
-    /// A preset pose of a drawing figure of this kind, by number.
-    Pose(Kind, usize),
-    /// A 3D model built of boxes and cylinders.
-    Model(fn() -> Geometry),
     /// A frame border layer of this layout of [`crate::manga::LAYOUTS`].
     Frames(usize),
 }
@@ -37,7 +29,7 @@ pub(crate) enum Art {
 /// it), its kind's id and how it is made.
 pub(crate) type Own = (&'static str, &'static str, Art);
 
-use super::{BACKGROUND, BALLOON, EFFECT, OBJECT, PATTERN, POSE, TEMPLATE, TONE};
+use super::{BALLOON, EFFECT, PATTERN, TEMPLATE, TONE};
 
 /// Every one of Sue Paint's own materials. A name is saved data (the
 /// library keeps favorites by it), so it is never changed.
@@ -230,62 +222,6 @@ pub(crate) static OWN: &[Own] = &[
     ("Two by two", TEMPLATE, Art::Frames(4)),
     ("Manga page (2, 1, 2)", TEMPLATE, Art::Frames(5)),
     ("Two by three", TEMPLATE, Art::Frames(6)),
-    // Poses of the drawing figures, as the 3D Tool Property lists them.
-    ("Stand", POSE, Art::Pose(Kind::Body, 0)),
-    ("T-pose", POSE, Art::Pose(Kind::Body, 1)),
-    ("Walk", POSE, Art::Pose(Kind::Body, 2)),
-    ("Run", POSE, Art::Pose(Kind::Body, 3)),
-    ("Sit", POSE, Art::Pose(Kind::Body, 4)),
-    ("Arms up", POSE, Art::Pose(Kind::Body, 5)),
-    ("Think", POSE, Art::Pose(Kind::Body, 6)),
-    ("Contrapposto", POSE, Art::Pose(Kind::Body, 7)),
-    ("Hands on hips", POSE, Art::Pose(Kind::Body, 8)),
-    ("Arms crossed", POSE, Art::Pose(Kind::Body, 9)),
-    ("Wave", POSE, Art::Pose(Kind::Body, 10)),
-    ("Reach forward", POSE, Art::Pose(Kind::Body, 11)),
-    ("Crouch", POSE, Art::Pose(Kind::Body, 12)),
-    ("Kneel", POSE, Art::Pose(Kind::Body, 13)),
-    ("Jump", POSE, Art::Pose(Kind::Body, 14)),
-    ("Punch", POSE, Art::Pose(Kind::Body, 15)),
-    ("Kick", POSE, Art::Pose(Kind::Body, 16)),
-    ("Sit on the floor", POSE, Art::Pose(Kind::Body, 17)),
-    ("Bow", POSE, Art::Pose(Kind::Body, 18)),
-    ("Look back", POSE, Art::Pose(Kind::Body, 19)),
-    ("Open hand", POSE, Art::Pose(Kind::Hand, 0)),
-    ("Relaxed", POSE, Art::Pose(Kind::Hand, 1)),
-    ("Fist", POSE, Art::Pose(Kind::Hand, 2)),
-    ("Pointing", POSE, Art::Pose(Kind::Hand, 3)),
-    ("Peace sign", POSE, Art::Pose(Kind::Hand, 4)),
-    ("Thumbs up", POSE, Art::Pose(Kind::Hand, 5)),
-    ("Holding", POSE, Art::Pose(Kind::Hand, 6)),
-    ("Spread", POSE, Art::Pose(Kind::Hand, 7)),
-    ("Flat fold", POSE, Art::Pose(Kind::Hand, 8)),
-    ("OK sign", POSE, Art::Pose(Kind::Hand, 9)),
-    ("Pinch", POSE, Art::Pose(Kind::Hand, 10)),
-    ("Claw", POSE, Art::Pose(Kind::Hand, 11)),
-    ("Rock", POSE, Art::Pose(Kind::Hand, 12)),
-    ("Three", POSE, Art::Pose(Kind::Hand, 13)),
-    ("Call me", POSE, Art::Pose(Kind::Hand, 14)),
-    ("Finger gun", POSE, Art::Pose(Kind::Hand, 15)),
-    ("Look up", POSE, Art::Pose(Kind::Head, 2)),
-    ("Look down", POSE, Art::Pose(Kind::Head, 3)),
-    ("Turn left", POSE, Art::Pose(Kind::Head, 4)),
-    ("Tilt", POSE, Art::Pose(Kind::Head, 5)),
-    ("Open mouth", POSE, Art::Pose(Kind::Head, 6)),
-    // 3D backgrounds and small objects, built of boxes.
-    ("Room", BACKGROUND, Art::Model(room)),
-    ("Street", BACKGROUND, Art::Model(street)),
-    ("Corridor", BACKGROUND, Art::Model(corridor)),
-    ("Stairs", BACKGROUND, Art::Model(stairs)),
-    ("Rooftop", BACKGROUND, Art::Model(rooftop)),
-    ("Chair", OBJECT, Art::Model(chair)),
-    ("Desk", OBJECT, Art::Model(desk)),
-    ("Table", OBJECT, Art::Model(table)),
-    ("Bed", OBJECT, Art::Model(bed)),
-    ("Bookshelf", OBJECT, Art::Model(bookshelf)),
-    ("Door", OBJECT, Art::Model(door)),
-    ("Street lamp", OBJECT, Art::Model(street_lamp)),
-    ("Crate", OBJECT, Art::Model(crate_box)),
 ];
 
 // Ink a pixel.
@@ -645,288 +581,6 @@ fn gloom(x: f32, y: f32, aspect: f32, px: f32) -> f32 {
     ink
 }
 
-// 3D models of boxes.
-
-/// How a person looks into a 3D background: standing at its open end
-/// (where `z` is greatest), eyes 1.6 m above the ground, looking straight
-/// along it through a lens `fov` degrees high, so the canvas shows the
-/// place from inside, in one point perspective, as a background is drawn.
-pub(crate) fn eye_view(geometry: &Geometry, fov: f32) -> crate::three::View3D {
-    let mesh = geometry.to_mesh();
-    let (middle, extent) = crate::three::frame_of(&mesh);
-    let scale = 2.0 / extent.max(1e-6);
-    let front = mesh
-        .positions()
-        .iter()
-        .map(|p| p[2])
-        .fold(f32::NEG_INFINITY, f32::max);
-    // Just in front of the nearest wall's edge, so nothing of the place
-    // is behind the eye.
-    let distance = (front - middle[2]) * scale + 0.08;
-    crate::three::View3D {
-        yaw: 0.0,
-        pitch: 0.0,
-        distance,
-        fov,
-        pan: [0.0, (1.6 - middle[1]) * scale],
-        ..crate::three::View3D::default()
-    }
-}
-
-/// Adds a box from `min` to `max`, its faces wound outwards.
-fn cuboid(geometry: &mut Geometry, min: [f64; 3], max: [f64; 3]) {
-    let [x0, y0, z0] = min;
-    let [x1, y1, z1] = max;
-    let faces = [
-        [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
-        [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]],
-        [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]],
-        [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]],
-        [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]],
-        [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
-    ];
-    for face in faces {
-        let ids: Vec<u32> = face
-            .iter()
-            .map(|point| geometry.add_point(*point))
-            .collect();
-        let _ = geometry.add_prim(PrimKind::Polygon, &ids);
-    }
-}
-
-/// Adds an upright cylinder of `radius` round `(x, z)` from `y0` to `y1`.
-fn post(geometry: &mut Geometry, x: f64, z: f64, radius: f64, y0: f64, y1: f64) {
-    let sides = 16;
-    let at = |i: usize| {
-        let theta = i as f64 / sides as f64 * std::f64::consts::TAU;
-        (x + theta.cos() * radius, z + theta.sin() * radius)
-    };
-    for i in 0..sides {
-        let (ax, az) = at(i);
-        let (bx, bz) = at(i + 1);
-        let ids: Vec<u32> = [[ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az]]
-            .iter()
-            .map(|point| geometry.add_point(*point))
-            .collect();
-        let _ = geometry.add_prim(PrimKind::Polygon, &ids);
-    }
-    let cap: Vec<u32> = (0..sides)
-        .map(|i| {
-            let (px, pz) = at(i);
-            geometry.add_point([px, y1, pz])
-        })
-        .collect();
-    let _ = geometry.add_prim(PrimKind::Polygon, &cap);
-}
-
-/// A room seen from where its fourth wall would be: floor, three walls,
-/// a ceiling, a window and a door.
-fn room() -> Geometry {
-    let mut g = Geometry::new();
-    cuboid(&mut g, [-4.0, -0.1, -4.0], [4.0, 0.0, 4.0]);
-    cuboid(&mut g, [-4.0, 0.0, -4.1], [4.0, 3.0, -4.0]);
-    cuboid(&mut g, [-4.1, 0.0, -4.0], [-4.0, 3.0, 4.0]);
-    cuboid(&mut g, [4.0, 0.0, -4.0], [4.1, 3.0, 4.0]);
-    // A window in the back wall: its frame and its cross.
-    cuboid(&mut g, [-1.6, 1.0, -3.98], [1.6, 1.08, -3.9]);
-    cuboid(&mut g, [-1.6, 2.4, -3.98], [1.6, 2.48, -3.9]);
-    cuboid(&mut g, [-1.6, 1.0, -3.98], [-1.52, 2.48, -3.9]);
-    cuboid(&mut g, [1.52, 1.0, -3.98], [1.6, 2.48, -3.9]);
-    cuboid(&mut g, [-0.04, 1.0, -3.98], [0.04, 2.48, -3.9]);
-    // A door in the left wall.
-    cuboid(&mut g, [-3.98, 0.0, 1.0], [-3.9, 2.2, 2.0]);
-    // The ceiling.
-    cuboid(&mut g, [-4.1, 3.0, -4.1], [4.1, 3.1, 4.0]);
-    g
-}
-
-/// A road between pavements, with buildings of different heights on
-/// each side.
-fn street() -> Geometry {
-    let mut g = Geometry::new();
-    cuboid(&mut g, [-3.0, -0.1, -20.0], [3.0, 0.0, 4.0]);
-    for side in [-1.0, 1.0] {
-        cuboid(
-            &mut g,
-            [side * 3.0 - if side < 0.0 { 2.0 } else { 0.0 }, 0.0, -20.0],
-            [side * 3.0 + if side > 0.0 { 2.0 } else { 0.0 }, 0.15, 4.0],
-        );
-        let mut z = 4.0;
-        let mut n = 0;
-        while z > -20.0 {
-            let depth = 3.0 + 2.0 * f64::from(hash1(n * 3 + if side < 0.0 { 1 } else { 2 }));
-            let height = 4.0 + 8.0 * f64::from(hash1(n * 5 + if side < 0.0 { 7 } else { 9 }));
-            let (x0, x1) = if side < 0.0 {
-                (-11.0, -5.0)
-            } else {
-                (5.0, 11.0)
-            };
-            cuboid(&mut g, [x0, 0.0, z - depth + 0.3], [x1, height, z]);
-            z -= depth;
-            n += 1;
-        }
-    }
-    g
-}
-
-/// A long hall with doors on both sides.
-fn corridor() -> Geometry {
-    let mut g = Geometry::new();
-    cuboid(&mut g, [-1.5, -0.1, -16.0], [1.5, 0.0, 2.0]);
-    cuboid(&mut g, [-1.6, 0.0, -16.0], [-1.5, 2.8, 2.0]);
-    cuboid(&mut g, [1.5, 0.0, -16.0], [1.6, 2.8, 2.0]);
-    cuboid(&mut g, [-1.5, 0.0, -16.1], [1.5, 2.8, -16.0]);
-    // The ceiling.
-    cuboid(&mut g, [-1.6, 2.8, -16.1], [1.6, 2.9, 2.0]);
-    let mut z = 0.0;
-    while z > -15.0 {
-        cuboid(&mut g, [-1.5, 0.0, z - 1.0], [-1.44, 2.1, z]);
-        cuboid(&mut g, [1.44, 0.0, z - 3.0], [1.5, 2.1, z - 2.0]);
-        z -= 4.0;
-    }
-    g
-}
-
-/// A flight of stairs with a wall at one side.
-fn stairs() -> Geometry {
-    let mut g = Geometry::new();
-    cuboid(&mut g, [-2.0, -0.1, -1.0], [2.0, 0.0, 3.0]);
-    for step in 0..12 {
-        let s = f64::from(step);
-        cuboid(
-            &mut g,
-            [-1.0, 0.0, -1.0 - s * 0.3],
-            [1.0, 0.18 * (s + 1.0), -1.3 - s * 0.3],
-        );
-    }
-    cuboid(&mut g, [-1.1, 0.0, -5.0], [-1.0, 3.4, 3.0]);
-    g
-}
-
-/// A flat roof with a fence of posts and rails round three sides.
-fn rooftop() -> Geometry {
-    let mut g = Geometry::new();
-    cuboid(&mut g, [-5.0, -0.2, -5.0], [5.0, 0.0, 5.0]);
-    let mut at = -5.0;
-    while at <= 5.0 {
-        post(&mut g, at, -5.0, 0.04, 0.0, 1.2);
-        post(&mut g, -5.0, at, 0.04, 0.0, 1.2);
-        post(&mut g, 5.0, at, 0.04, 0.0, 1.2);
-        at += 1.0;
-    }
-    for height in [0.6, 1.2] {
-        cuboid(&mut g, [-5.0, height, -5.03], [5.0, height + 0.05, -4.97]);
-        cuboid(&mut g, [-5.03, height, -5.0], [-4.97, height + 0.05, 5.0]);
-        cuboid(&mut g, [4.97, height, -5.0], [5.03, height + 0.05, 5.0]);
-    }
-    // A stair house in a corner.
-    cuboid(&mut g, [2.5, 0.0, -4.5], [4.5, 2.6, -2.0]);
-    g
-}
-
-fn chair() -> Geometry {
-    let mut g = Geometry::new();
-    cuboid(&mut g, [-0.22, 0.42, -0.22], [0.22, 0.46, 0.22]);
-    for (x, z) in [(-0.2, -0.2), (0.2, -0.2), (-0.2, 0.2), (0.2, 0.2)] {
-        cuboid(
-            &mut g,
-            [x - 0.02, 0.0, z - 0.02],
-            [x + 0.02, 0.42, z + 0.02],
-        );
-    }
-    cuboid(&mut g, [-0.22, 0.46, -0.22], [0.22, 0.9, -0.19]);
-    g
-}
-
-fn desk() -> Geometry {
-    let mut g = Geometry::new();
-    cuboid(&mut g, [-0.6, 0.7, -0.3], [0.6, 0.74, 0.3]);
-    for x in [-0.57, 0.57] {
-        cuboid(&mut g, [x - 0.02, 0.0, -0.28], [x + 0.02, 0.7, 0.28]);
-    }
-    cuboid(&mut g, [0.1, 0.5, -0.28], [0.55, 0.7, 0.28]);
-    g
-}
-
-fn table() -> Geometry {
-    let mut g = Geometry::new();
-    cuboid(&mut g, [-0.9, 0.72, -0.5], [0.9, 0.76, 0.5]);
-    for (x, z) in [(-0.85, -0.45), (0.85, -0.45), (-0.85, 0.45), (0.85, 0.45)] {
-        cuboid(
-            &mut g,
-            [x - 0.03, 0.0, z - 0.03],
-            [x + 0.03, 0.72, z + 0.03],
-        );
-    }
-    g
-}
-
-fn bed() -> Geometry {
-    let mut g = Geometry::new();
-    cuboid(&mut g, [-0.5, 0.2, -1.0], [0.5, 0.45, 1.0]);
-    cuboid(&mut g, [-0.5, 0.0, -1.05], [0.5, 0.9, -1.0]);
-    cuboid(&mut g, [-0.35, 0.45, -0.95], [0.35, 0.55, -0.65]);
-    for (x, z) in [(-0.48, 0.98), (0.48, 0.98)] {
-        cuboid(&mut g, [x - 0.02, 0.0, z - 0.02], [x + 0.02, 0.2, z + 0.02]);
-    }
-    g
-}
-
-fn bookshelf() -> Geometry {
-    let mut g = Geometry::new();
-    cuboid(&mut g, [-0.5, 0.0, -0.18], [-0.47, 1.8, 0.18]);
-    cuboid(&mut g, [0.47, 0.0, -0.18], [0.5, 1.8, 0.18]);
-    cuboid(&mut g, [-0.5, 0.0, -0.18], [0.5, 1.8, -0.16]);
-    for shelf in 0..5 {
-        let y = f64::from(shelf) * 0.44;
-        cuboid(&mut g, [-0.47, y, -0.16], [0.47, y + 0.03, 0.18]);
-        // Books of different widths and heights.
-        let mut x = -0.45;
-        let mut n = shelf * 17;
-        while x < 0.4 && shelf < 4 {
-            let width = 0.03 + 0.03 * f64::from(hash1(i64::from(n)));
-            let height = 0.25 + 0.12 * f64::from(hash1(i64::from(n) + 99));
-            cuboid(
-                &mut g,
-                [x, y + 0.03, -0.14],
-                [x + width, y + 0.03 + height, 0.12],
-            );
-            x += width + 0.005;
-            n += 1;
-        }
-    }
-    g
-}
-
-fn door() -> Geometry {
-    let mut g = Geometry::new();
-    cuboid(&mut g, [-0.45, 0.0, -0.02], [0.45, 2.05, 0.02]);
-    cuboid(&mut g, [-0.5, 0.0, -0.05], [-0.45, 2.1, 0.05]);
-    cuboid(&mut g, [0.45, 0.0, -0.05], [0.5, 2.1, 0.05]);
-    cuboid(&mut g, [-0.5, 2.05, -0.05], [0.5, 2.1, 0.05]);
-    cuboid(&mut g, [0.3, 1.0, 0.02], [0.38, 1.04, 0.06]);
-    g
-}
-
-fn street_lamp() -> Geometry {
-    let mut g = Geometry::new();
-    post(&mut g, 0.0, 0.0, 0.12, 0.0, 0.3);
-    post(&mut g, 0.0, 0.0, 0.05, 0.3, 3.8);
-    cuboid(&mut g, [-0.03, 3.75, -0.03], [0.6, 3.8, 0.03]);
-    cuboid(&mut g, [0.45, 3.6, -0.12], [0.75, 3.75, 0.12]);
-    g
-}
-
-fn crate_box() -> Geometry {
-    let mut g = Geometry::new();
-    cuboid(&mut g, [-0.4, 0.0, -0.4], [0.4, 0.8, 0.4]);
-    // Planks round its faces.
-    for y in [0.05, 0.72] {
-        cuboid(&mut g, [-0.42, y, -0.42], [0.42, y + 0.06, 0.42]);
-    }
-    g
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -938,9 +592,7 @@ mod tests {
         let count = names.len();
         names.dedup();
         assert_eq!(names.len(), count, "no two share a name");
-        for kind in [
-            TONE, PATTERN, EFFECT, BALLOON, TEMPLATE, POSE, BACKGROUND, OBJECT,
-        ] {
+        for kind in [TONE, PATTERN, EFFECT, BALLOON, TEMPLATE] {
             assert!(
                 OWN.iter().filter(|(_, of, _)| *of == kind).count() >= 5,
                 "{kind} has a library"
@@ -975,20 +627,10 @@ mod tests {
     }
 
     #[test]
-    fn models_have_faces_and_poses_are_the_presets() {
+    fn frames_match_layouts() {
         for (name, _, art) in OWN {
-            match art {
-                Art::Model(build) => assert!(!build().to_mesh().indices().is_empty(), "{name}"),
-                Art::Pose(kind, index) => {
-                    let presets = crate::figure::Body {
-                        kind: *kind,
-                        ..crate::figure::Body::default()
-                    }
-                    .presets();
-                    assert_eq!(presets[*index], *name);
-                }
-                Art::Frames(index) => assert_eq!(crate::manga::LAYOUTS[*index].0, *name),
-                _ => {}
+            if let Art::Frames(index) = art {
+                assert_eq!(crate::manga::LAYOUTS[*index].0, *name);
             }
         }
     }

@@ -29,25 +29,6 @@ const TAB_MENU: [Option<&str>; 6] = [
 ];
 
 impl SuePaint {
-    /// The keys the menus show for `command` now (empty for none).
-    pub(super) fn shortcut_of(&self, command: &str) -> String {
-        fn find(items: &[MenuItem], command: &str) -> Option<String> {
-            items.iter().find_map(|item| match item {
-                MenuItem::Action {
-                    command: found,
-                    shortcut,
-                    ..
-                } if found == command => Some(shortcut.clone()),
-                MenuItem::Sub { items, .. } => find(items, command),
-                _ => None,
-            })
-        }
-        self.menus
-            .iter()
-            .find_map(|menu| find(&menu.items, command))
-            .unwrap_or_default()
-    }
-
     /// `true` while the picture of canvas `index` has changes made since
     /// it was opened or saved. A picture never saved is clean as it first
     /// showed.
@@ -139,7 +120,7 @@ impl SuePaint {
             Vec2::splat(side),
         );
         let new = registry().label("file.new").unwrap_or_default();
-        let keys = self.shortcut_of("file.new");
+        let keys = self.keys_of("file.new");
         if keyed_icon_button(
             ui,
             plus,
@@ -199,7 +180,7 @@ impl SuePaint {
             .map(|entry| match entry {
                 Some(command) => {
                     MenuItem::action(registry().label(command).unwrap_or_default(), *command)
-                        .key(self.shortcut_of(command))
+                        .key(self.keys_of(command))
                 }
                 None => MenuItem::Separator,
             })

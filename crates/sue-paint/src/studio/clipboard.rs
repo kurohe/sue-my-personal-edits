@@ -16,10 +16,6 @@ impl SuePaint {
         material: &crate::materials::Material,
     ) {
         match material.placement {
-            crate::materials::Placement::Pose => {
-                self.apply_pose_material(cx, material);
-                return;
-            }
             crate::materials::Placement::Layers => {
                 self.apply_template(cx, material);
                 return;
@@ -134,6 +130,18 @@ impl SuePaint {
                 true
             }
             Err(_) => false,
+        }
+    }
+
+    /// Puts the copied pixels on the system clipboard too, for another
+    /// program to paste (a browser, a chat). Sue's own paste keeps using
+    /// its copy, so this failing (no clipboard to reach) loses nothing.
+    pub(crate) fn publish_clipboard(&self) {
+        let Some(clip) = &self.clipboard else {
+            return;
+        };
+        if let Some(bytes) = clip.raster.bytes() {
+            let _ = sue_platform::copy_image(clip.raster.width(), clip.raster.height(), bytes);
         }
     }
 

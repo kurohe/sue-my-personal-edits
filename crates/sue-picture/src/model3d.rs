@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use sue_core::{Entity, Value};
 use sue_model::{Encoded, Geometry, PrimKind};
 
-use crate::figure::human::Shaped;
+use crate::figure::rig::Shaped;
 use crate::figure::{self, Joint, Kind};
 use crate::three::{Placement, Surface, Texture};
 
@@ -40,7 +40,7 @@ pub const MORPHS: &str = "model.morphs";
 /// The most bones a model may have.
 pub const MOST_BONES: usize = u16::MAX as usize;
 /// The file extensions Sue Paint imports as 3D models.
-pub const EXTENSIONS: [&str; 3] = ["glb", "gltf", "obj"];
+pub const EXTENSIONS: [&str; 2] = ["glb", "gltf"];
 
 type Mat4 = [[f32; 4]; 4];
 
@@ -1155,31 +1155,7 @@ pub fn import(
     use sue_core::FormatHandler as _;
     // An OBJ with a material file beside it: read with its colors and
     // pictures, and kept as one GLB that holds them.
-    if extension.eq_ignore_ascii_case("obj")
-        && let Some(gltf) = obj_bundle(&bytes, beside)
-        && let Ok(parsed) = parse(&gltf)
-    {
-        return Ok(plain_model(name, &parsed, gltf.to_glb()));
-    }
-    if extension.eq_ignore_ascii_case("obj") {
-        let bundle = sue_io::ObjFormat
-            .import(&bytes, name, &sue_core::Properties::new())
-            .map_err(|error| error.to_string())?;
-        let model = bundle
-            .entities
-            .into_iter()
-            .next()
-            .ok_or_else(|| tr!("file-has-no-model"))?;
-        if model
-            .ext::<Geometry>()
-            .is_none_or(|geometry| geometry.to_mesh().indices().is_empty())
-        {
-            return Err(tr!("file-has-no-model"));
-        }
-        return Ok(model
-            .with_ext(Encoded::new("obj", bytes))
-            .with_property(SMOOTH, Value::from(true)));
-    }
+
     let gltf = Gltf::read(&bytes, beside)?;
     let parsed = parse(&gltf)?;
     if parsed.bones.len() > MOST_BONES {
@@ -1236,192 +1212,7 @@ fn plain_model(name: &str, parsed: &Parsed, kept: Vec<u8>) -> Entity {
 /// each material with its diffuse color and picture. `None` when it
 /// names no material file, that file is not there, or it holds no
 /// faces.
-fn obj_bundle(bytes: &[u8], beside: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Gltf> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    let library = text
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("mtllib "))?
-        .trim();
-    let library = beside(library)?;
-    let library = String::from_utf8_lossy(&library);
-    // Each material: its name, its diffuse color and its picture.
-    let mut materials: Vec<(String, [f32; 3], Option<String>)> = Vec::new();
-    for line in library.lines() {
-        let line = line.trim();
-        if let Some(name) = line.strip_prefix("newmtl ") {
-            materials.push((name.trim().to_owned(), [1.0; 3], None));
-        } else if let Some(color) = line.strip_prefix("Kd ")
-            && let Some(last) = materials.last_mut()
-        {
-            let parts: Vec<f32> = color
-                .split_whitespace()
-                .filter_map(|part| part.parse().ok())
-                .collect();
-            if parts.len() >= 3 {
-                last.1 = [parts[0], parts[1], parts[2]];
-            }
-        } else if let Some(map) = line.strip_prefix("map_Kd ")
-            && let Some(last) = materials.last_mut()
-        {
-            // Options come first; the file's name is the last word.
-            last.2 = map.split_whitespace().last().map(str::to_owned);
-        }
-    }
-    let number = |text: &str| text.parse::<f32>().unwrap_or(0.0);
-    let (mut places, mut laid): (Vec<[f32; 3]>, Vec<[f32; 2]>) = (Vec::new(), Vec::new());
-    // For each material in use: its corners (a point and its place on
-    // the picture, each pair once) and its triangles.
-    type Part = (Vec<(usize, Option<usize>)>, Vec<u32>);
-    let mut parts: Vec<(Option<usize>, Part)> = vec![(None, (Vec::new(), Vec::new()))];
-    let mut seen: HashMap<(usize, usize, Option<usize>), u32> = HashMap::new();
-    let mut now = 0;
-    for line in text.lines() {
-        let mut words = line.split_whitespace();
-        match words.next() {
-            Some("v") => {
-                let p: Vec<f32> = words.take(3).map(number).collect();
-                if p.len() == 3 {
-                    places.push([p[0], p[1], p[2]]);
-                }
-            }
-            Some("vt") => {
-                let p: Vec<f32> = words.take(2).map(number).collect();
-                if p.len() == 2 {
-                    // Up in an OBJ, down in a glTF.
-                    laid.push([p[0], 1.0 - p[1]]);
-                }
-            }
-            Some("usemtl") => {
-                let material = words
-                    .next()
-                    .and_then(|name| materials.iter().position(|(known, ..)| known == name));
-                now = match parts.iter().position(|(known, _)| *known == material) {
-                    Some(found) => found,
-                    None => {
-                        parts.push((material, (Vec::new(), Vec::new())));
-                        parts.len() - 1
-                    }
-                };
-            }
-            Some("f") => {
-                let within = |text: &str, count: usize| -> Option<usize> {
-                    let at = text.parse::<i64>().ok()?;
-                    let at = if at < 0 { count as i64 + at } else { at - 1 };
-                    usize::try_from(at).ok().filter(|at| *at < count)
-                };
-                let corners: Vec<u32> = words
-                    .filter_map(|word| {
-                        let mut ids = word.split('/');
-                        let point = within(ids.next()?, places.len())?;
-                        let place = ids.next().and_then(|id| within(id, laid.len()));
-                        let (corners, _) = &mut parts[now].1;
-                        Some(*seen.entry((now, point, place)).or_insert_with(|| {
-                            corners.push((point, place));
-                            corners.len() as u32 - 1
-                        }))
-                    })
-                    .collect();
-                for k in 1..corners.len().saturating_sub(1) {
-                    parts[now]
-                        .1
-                        .1
-                        .extend([corners[0], corners[k], corners[k + 1]]);
-                }
-            }
-            _ => {}
-        }
-    }
-    parts.retain(|(_, (_, tris))| !tris.is_empty());
-    if parts.is_empty() {
-        return None;
-    }
-    // As a glTF: one buffer, a primitive and a material for each part.
-    let mut bin: Vec<u8> = Vec::new();
-    let (mut views, mut accessors) = (Vec::new(), Vec::new());
-    let (mut primitives, mut made) = (Vec::new(), Vec::new());
-    let (mut images, mut textures, mut pictures) = (Vec::new(), Vec::new(), Vec::new());
-    let mut view = |bin: &mut Vec<u8>, data: &[u8]| {
-        while !bin.len().is_multiple_of(4) {
-            bin.push(0);
-        }
-        views.push(serde_json::json!({
-            "buffer": 0, "byteOffset": bin.len(), "byteLength": data.len()
-        }));
-        bin.extend_from_slice(data);
-        views.len() - 1
-    };
-    for (material, (corners, tris)) in &parts {
-        let mut points: Vec<u8> = Vec::new();
-        let mut uvs: Vec<u8> = Vec::new();
-        let (mut low, mut high) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-        for (point, place) in corners {
-            let p = places[*point];
-            for axis in 0..3 {
-                low[axis] = low[axis].min(p[axis]);
-                high[axis] = high[axis].max(p[axis]);
-                points.extend(p[axis].to_le_bytes());
-            }
-            let uv = place.map_or([0.0; 2], |place| laid[place]);
-            uvs.extend(uv[0].to_le_bytes());
-            uvs.extend(uv[1].to_le_bytes());
-        }
-        let indices: Vec<u8> = tris.iter().flat_map(|at| at.to_le_bytes()).collect();
-        let mut accessor = |view: usize, kind: u32, count: usize, shape: &str| {
-            accessors.push(serde_json::json!({
-                "bufferView": view, "componentType": kind, "count": count, "type": shape
-            }));
-            accessors.len() - 1
-        };
-        let at_points = accessor(view(&mut bin, &points), 5126, corners.len(), "VEC3");
-        let at_uvs = accessor(view(&mut bin, &uvs), 5126, corners.len(), "VEC2");
-        let at_indices = accessor(view(&mut bin, &indices), 5125, tris.len(), "SCALAR");
-        accessors[at_points]["min"] = serde_json::json!(low);
-        accessors[at_points]["max"] = serde_json::json!(high);
-        let mut primitive = serde_json::json!({
-            "attributes": { "POSITION": at_points, "TEXCOORD_0": at_uvs },
-            "indices": at_indices
-        });
-        if let Some((name, color, map)) = material.and_then(|material| materials.get(material)) {
-            // The file's colors are as shown; a glTF's factor is linear.
-            let linear = color.map(|value| value.clamp(0.0, 1.0).powf(2.2));
-            let mut pbr = serde_json::json!({
-                "baseColorFactor": [linear[0], linear[1], linear[2], 1.0],
-                "metallicFactor": 0.0
-            });
-            if let Some(picture) = map.as_deref().and_then(beside) {
-                images.push(serde_json::json!({ "uri": map }));
-                pictures.push(Some(picture));
-                textures.push(serde_json::json!({ "source": images.len() - 1 }));
-                pbr["baseColorTexture"] = serde_json::json!({ "index": textures.len() - 1 });
-            }
-            made.push(serde_json::json!({ "name": name, "pbrMetallicRoughness": pbr }));
-            primitive["material"] = (made.len() - 1).into();
-        }
-        primitives.push(primitive);
-    }
-    let mut json = serde_json::json!({
-        "asset": { "version": "2.0", "generator": "Sue" },
-        "scene": 0,
-        "scenes": [{ "nodes": [0] }],
-        "nodes": [{ "mesh": 0 }],
-        "meshes": [{ "primitives": primitives }],
-        "buffers": [{ "byteLength": bin.len() }],
-        "bufferViews": views,
-        "accessors": accessors
-    });
-    if !made.is_empty() {
-        json["materials"] = made.into();
-    }
-    if !images.is_empty() {
-        json["images"] = images.into();
-        json["textures"] = textures.into();
-    }
-    Some(Gltf {
-        json,
-        buffers: vec![bin],
-        beside: pictures,
-    })
-}
+
 
 /// `true` if `entity` is a model that came from a file.
 #[must_use]
@@ -1621,14 +1412,6 @@ pub mod sample {
     /// A painted pyramid as an OBJ file, the material file it names
     /// (`pyramid.mtl`: a red material and one with the picture
     /// `colors.png`), for trying OBJ files with materials.
-    #[must_use]
-    pub fn painted_obj() -> (Vec<u8>, Vec<u8>) {
-        let obj = b"mtllib pyramid.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n\
-vt 0 0\nvt 1 0\nvt 0 1\nusemtl red\nf 1/1 2/2 3/3\nf 1/1 3/3 4/2\n\
-usemtl pictured\nf 1/1 4/2 2/3\nf 2/1 4/2 3/3\n";
-        let mtl = b"newmtl red\nKd 1 0 0\nnewmtl pictured\nKd 1 1 1\nmap_Kd colors.png\n";
-        (obj.to_vec(), mtl.to_vec())
-    }
     /// A small skinned model as `.gltf` text with its buffer inside: a
     /// square post of two boxes, the upper one carried by a second bone
     /// (`Arm`) hanging from the first (`Root`).
@@ -1868,35 +1651,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_obj_takes_its_material_files_colors_and_pictures() {
-        let (obj, mtl) = sample::painted_obj();
-        let beside = |name: &str| match name {
-            "pyramid.mtl" => Some(mtl.clone()),
-            "colors.png" => Some(sample::four_colors_png()),
-            _ => None,
-        };
-        let model = import(obj.clone(), "Pyramid", "obj", &beside).unwrap();
-        assert!(is_imported(&model) && has_colors(&model));
-        // Kept as one GLB with the picture inside, so it opens again
-        // with nothing beside it.
-        let (bytes, extension) = file_of(&model).unwrap();
-        assert_eq!(extension, "glb");
-        let again = import(bytes.to_vec(), "Pyramid", "glb", &|_| None).unwrap();
-        let (surface, _) = surface_of(&again, &Placement::default()).unwrap();
-        assert_eq!(surface.textures.len(), 1);
-        assert_eq!(surface.indices.len(), 12, "four triangles");
-        // Two triangles of the red material, two with the picture.
-        assert_eq!(surface.skins, vec![u32::MAX, u32::MAX, 0, 0]);
-        assert_eq!(surface.colors[0], [1.0, 0.0, 0.0]);
-        assert_eq!(surface.colors[6], [1.0, 1.0, 1.0]);
-        // With no material file to be found it is the plain model it
-        // was, its own file kept.
-        let plain = import(obj.clone(), "Pyramid", "obj", &|_| None).unwrap();
-        assert_eq!(file_of(&plain).unwrap().1, "obj");
-        assert!(!has_colors(&plain));
-        assert!(surface_of(&plain, &Placement::default()).is_none());
-    }
 
     #[test]
     fn models_of_many_bones_pose_and_too_many_are_refused_with_a_reason() {
@@ -1937,16 +1691,4 @@ mod tests {
         assert!(error.contains("bones") && error.contains("65"), "{error}");
     }
 
-    #[test]
-    fn an_obj_and_an_unskinned_gltf_are_plain_models_kept_whole() {
-        let obj = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\nf 1 3 4\nf 1 4 2\nf 2 4 3\n";
-        let model = import(obj.to_vec(), "Pyramid", "obj", &|_| None).unwrap();
-        assert!(!figure::is_figure(&model));
-        assert!(is_imported(&model));
-        assert_eq!(file_of(&model).unwrap().0, obj);
-        assert_eq!(model.property(SMOOTH), Some(&Value::from(true)));
-        assert!(import(b"nothing".to_vec(), "Empty", "obj", &|_| None).is_err());
-        assert!(import(b"{}".to_vec(), "Empty", "gltf", &|_| None).is_err());
-        assert_eq!(base64("SGVsbG8="), b"Hello");
-    }
 }

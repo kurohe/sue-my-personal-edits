@@ -684,23 +684,6 @@ pub(crate) fn quick_from(text: &str) -> Option<QuickAccess> {
     Some(quick)
 }
 
-/// The key the menus show beside `command`, when a menu has it and shows
-/// one.
-fn shortcut_in<'m>(menus: &'m [sue_wm::Menu], command: &str) -> Option<&'m str> {
-    fn find<'m>(items: &'m [sue_wm::MenuItem], command: &str) -> Option<&'m str> {
-        items.iter().find_map(|item| match item {
-            sue_wm::MenuItem::Action {
-                command: found,
-                shortcut,
-                ..
-            } if found == command && !shortcut.is_empty() => Some(shortcut.as_str()),
-            sue_wm::MenuItem::Sub { items, .. } => find(items, command),
-            _ => None,
-        })
-    }
-    menus.iter().find_map(|menu| find(&menu.items, command))
-}
-
 /// The tool command whose key picks `tool` (`tool.eraser` for the
 /// eraser, `tool.pen` for the pen and the pencil), if one has.
 #[must_use]
@@ -882,24 +865,7 @@ impl SuePaint {
             },
             _ => return String::new(),
         };
-        if let Some(shown) = shortcut_in(&self.menus, command) {
-            return shown.to_owned();
-        }
-        let registry = crate::commands::registry();
-        let Some((found, _)) = registry.find(command) else {
-            return String::new();
-        };
-        let section = registry.keys_section();
-        sue_wm::shortcuts::chords_among(
-            cx.rice(),
-            section,
-            command,
-            &found.default_chords(),
-            &sue_wm::shortcuts::SparseKeys::read(cx.rice(), section),
-        )
-        .first()
-        .map(|chord| chord.to_string())
-        .unwrap_or_default()
+        crate::key_lookup::keys_with_menus(&self.menus, command, cx.rice())
     }
 
     /// Takes a shared command bar or Quick Access file (Import in their

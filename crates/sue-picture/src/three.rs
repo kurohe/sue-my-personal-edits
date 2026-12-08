@@ -839,7 +839,6 @@ pub fn render_framed(
     };
     let camera = |p: [f32; 3]| lens.see(p);
     let project = |c: [f32; 3]| lens.screen(c);
-    let shadow = view.shadows.then(|| ShadowMap::new(mesh, &lens, light));
     for triangle in mesh.indices().as_chunks::<3>().0 {
         let [(a_world, a), (b_world, b), (c_world, c)] =
             [0, 1, 2].map(|k| camera(positions[triangle[k] as usize]));
@@ -883,12 +882,11 @@ pub fn render_framed(
                             + wc / pc[2] * c_world[axis])
                             * depth
                     });
-                    let sunlit = shadow.as_ref().map_or(1.0, |shadow| shadow.lit(world));
                     buffers.fog[at] = fog_at(world[1]);
                     buffers.depth[at] = depth;
                     buffers.normal[at] = normal;
                     buffers.light[at] = (view.ambient
-                        + (1.0 - view.ambient) * view.intensity * facing * sunlit)
+                        + (1.0 - view.ambient) * view.intensity * facing)
                         .clamp(0.0, 1.0);
                 }
             }
@@ -912,11 +910,6 @@ struct ShadowMap {
 
 impl ShadowMap {
     const SIZE: usize = 512;
-
-    fn new(mesh: &MeshBuffer3D, lens: &Camera, toward: [f32; 3]) -> Self {
-        let worlds: Vec<[f32; 3]> = mesh.positions().iter().map(|p| lens.see(*p).0).collect();
-        Self::from_points(&worlds, mesh.indices(), toward)
-    }
 
     /// The map of triangles `indices` over `worlds` (points in the world
     /// the camera orbits), seen from the light at `toward`.

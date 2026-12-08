@@ -416,7 +416,8 @@ pub fn render_surface(
         (view.fog * ((fog_top - y) / (fog_top - low)).clamp(0.0, 1.0)).clamp(0.0, 1.0)
     };
     let worlds: Vec<[f32; 3]> = seen.iter().map(|(p, _)| *p).collect();
-    let shadow = (view.shadows || view.floor)
+    let shadow = view
+        .floor
         .then(|| ShadowMap::from_points(&worlds, &surface.indices, light));
     let f = fine as f32;
     let to_tile = |s: [f32; 3]| [(s[0] - x0 as f32) * f, (s[1] - y0 as f32) * f, s[2]];
@@ -589,26 +590,17 @@ pub fn render_surface(
             }
             // Toward the camera, whichever way the face winds.
             let toward = normalized(sub(lens.eye, world));
-            let mut facing_eye = dot(normal, toward);
-            if facing_eye < 0.0 {
+            if dot(normal, toward) < 0.0 {
                 normal = normal.map(|value| -value);
-                facing_eye = -facing_eye;
             }
-            let sunlit = if view.shadows {
-                shadow.as_ref().map_or(1.0, |shadow| shadow.lit(world))
-            } else {
-                1.0
-            };
-            // A soft key light that wraps a little round the form, a
-            // faint fill from the camera, and edges that turn away a
-            // touch darker, as a clay figure under a studio lamp.
-            let wrap = 0.25;
-            let key = ((dot(normal, light) + wrap) / (1.0 + wrap)).max(0.0);
-            let fill = 0.12 * facing_eye;
-            let rim = 0.86 + 0.14 * facing_eye.sqrt();
-            let lit = (view.ambient
-                + (1.0 - view.ambient) * view.intensity * (key * sunlit * 0.92 + fill))
-                * rim;
+            // Fake shading: one tone per face, from the way it faces.
+            let [a, b, c] = [ia, ib, ic].map(|i| worlds[i]);
+            let mut flat = normalized(cross(sub(b, a), sub(c, a)));
+            if dot(flat, toward) < 0.0 {
+                flat = flat.map(|value| -value);
+            }
+            let lit = view.ambient
+                + (1.0 - view.ambient) * view.intensity * dot(flat, light).max(0.0);
             let mut color = if tinted {
                 mix(surface.colors[ia], surface.colors[ib], surface.colors[ic])
             } else {
@@ -713,9 +705,6 @@ pub fn render_surface(
         }
     });
     drop(rows);
-    if !view.fast {
-        occlude(&mut buffers, &lens, [x0, y0, x1, y1]);
-    }
     buffers.region = [x0, y0, x1, y1].map(|value| value as u32);
     if view.floor
         && let Some(shadow) = &shadow
@@ -724,72 +713,6 @@ pub fn render_surface(
         buffers.region = [0, 0, size[0], size[1]];
     }
     buffers
-}
-
-/// Darkens what sits in a hollow: where the surface round a pixel comes
-/// nearer the camera than the pixel itself (between the fingers, under
-/// the chin, where an arm lies against the body).
-fn occlude(buffers: &mut Buffers, lens: &Camera, [x0, y0, x1, y1]: [usize; 4]) {
-    let w = buffers.size[0] as usize;
-    let h = buffers.size[1] as usize;
-    // The 24 samples round each pixel: eight directions, three rings
-    // out, each ring turned a little so the samples do not line up into
-    // bands. Their turns (before each pixel's own) are worked once.
-    let turns: Vec<([f32; 2], f32)> = (0..8)
-        .flat_map(|k| {
-            [0.3_f32, 0.65, 1.0]
-                .into_iter()
-                .enumerate()
-                .map(move |(ring, step)| {
-                    let (sin, cos) = ((k as f32 + ring as f32 * 0.37) * 0.785).sin_cos();
-                    ([cos, sin], step)
-                })
-        })
-        .collect();
-    let reach = 0.05_f32;
-    let span = x1 - x0;
-    let mut shade = vec![1.0_f32; span * (y1 - y0)];
-    let depths = &buffers.depth;
-    in_bands(&mut shade, span, |first, band| {
-        for (at, value) in band.iter_mut().enumerate() {
-            let (x, y) = (x0 + at % span, y0 + first + at / span);
-            let depth = depths[y * w + x];
-            if !depth.is_finite() {
-                continue;
-            }
-            let radius = (reach * lens.focal / depth).clamp(2.0, 48.0);
-            let mut hidden = 0.0;
-            // The pixel's own turn, added to each sample's.
-            let (sin, cos) = ((x + y * 3) as f32 * 0.61 * 0.785).sin_cos();
-            for &([c, s], step) in &turns {
-                {
-                    let (tc, ts) = (c * cos - s * sin, s * cos + c * sin);
-                    let sx = (x as f32 + tc * radius * step).round();
-                    let sy = (y as f32 + ts * radius * step).round();
-                    if sx < 0.0 || sy < 0.0 || sx >= w as f32 || sy >= h as f32 {
-                        continue;
-                    }
-                    let other = depths[sy as usize * w + sx as usize];
-                    if !other.is_finite() {
-                        continue;
-                    }
-                    let nearer = depth - other;
-                    // Nearer, but not so much nearer that it is another
-                    // thing altogether in front.
-                    let rises = ((nearer - reach * 0.08 * step) / (reach * 0.5)).clamp(0.0, 1.0);
-                    hidden += rises * (1.0 - (nearer / (reach * 3.0)).min(1.0)) / 24.0;
-                }
-            }
-            *value = 1.0 - 0.9 * hidden.min(1.0);
-        }
-    });
-    // Smoothed, so the shade lies soft and shows no grain.
-    let shade = box_blur(&box_blur(&shade, span), span);
-    for y in y0..y1 {
-        for x in x0..x1 {
-            buffers.light[y * w + x] *= shade[(y - y0) * span + (x - x0)];
-        }
-    }
 }
 
 /// How dark the model's shadow lies on the floor (the height of its

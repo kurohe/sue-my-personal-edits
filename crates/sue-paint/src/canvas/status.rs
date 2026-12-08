@@ -140,7 +140,7 @@ impl SuePaint {
             ),
             Column::Window => (tr!("back-to-tabs"), sue_wm::icons::Icon::WindowRestore),
         };
-        let keys = self.shortcut_of("window.float");
+        let keys = self.keys_of("window.float");
         if !self.bare
             && keyed_icon_button(
                 ui,
@@ -194,7 +194,7 @@ impl SuePaint {
         theme: &Theme,
     ) -> bool {
         let name = registry().label(command).unwrap_or_default();
-        let keys = self.shortcut_of(command);
+        let keys = self.keys_of(command);
         let salt = format!("sue-paint-status-{command}");
         match on {
             Some(on) => {
