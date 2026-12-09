@@ -252,15 +252,6 @@ impl SueApplet for SuePaint {
         }
     }
 
-    /// The Materials place, beside the Hub's Home and Files.
-    fn hub_places(&self) -> Vec<sue_wm::HubPlace> {
-        crate::hub::places()
-    }
-
-    fn hub_ui(&mut self, place: &str, ui: &mut Ui, cx: &mut AppletContext<'_>) {
-        self.place_ui(place, ui, cx);
-    }
-
     /// The pictures of Sue Paint's projects, `.clip` and `.psd` files on
     /// the Hub's cards.
     fn thumbnail(&self) -> Option<sue_wm::files::Thumbnailer> {

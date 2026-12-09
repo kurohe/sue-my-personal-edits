@@ -1,8 +1,7 @@
-//! The files browser: labels on the left; search, type chips (and a chip
-//! per studio when it shows the work of more than one), the toolbar and
-//! the cards on the right; the popup that says what a project is, and the
-//! Data Transfers popup. Built from the start page kit
-//! ([`crate::start`]); the studio or the Hub that shows it does what the
+//! The files browser: search, the chips of studios (when it shows the work
+//! of more than one), of types and of tags, the toolbar, and the cards;
+//! the popup that says what a project is, and the Data Transfers popup.
+//! Built from the start page kit ([`crate::start`]); the studio or the Hub that shows it does what the
 //! [`Event`]s it returns ask for.
 
 use egui::{Id, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
@@ -12,13 +11,13 @@ use super::model::{
 };
 use super::thumbs::Thumbs;
 use crate::icons::Icon;
-use crate::start::{self as page, Card, CardClick, Category, Chosen, PopupOutcome, Row, Trailing};
+use crate::start::{self as page, Card, CardClick, Chosen, PopupOutcome, Row, Trailing};
 use crate::ui::{Density, Leading, ListRow, RowAction, Space, Thumbnail, ThumbnailCard};
 use crate::{
     AppletContext, LabelEdit, ShellRequest, Theme, TransferKind, TransferState, ago, unix_now,
 };
 
-/// How wide the column of labels is.
+/// The width of a column of places in Sue Paint's Hub.
 pub const COLUMN: f32 = 210.0;
 
 /// What the browser asks its host for, after drawing.
@@ -60,8 +59,8 @@ fn type_label(kind: Type, studios: &[Studio<'_>]) -> String {
 /// and its keyboard.
 #[derive(Clone, Debug, Default)]
 pub struct Browse {
-    /// Narrow (a phone): no column of labels; the shelves are chips over
-    /// the cards, and the toolbar keeps only the sort and the view.
+    /// Narrow (a phone): the tags are chips in the type row above the
+    /// cards, and the toolbar keeps only the sort and the view.
     pub compact: bool,
     /// Where the last frame drew each card and each of kept work's two
     /// buttons.
@@ -131,6 +130,93 @@ pub fn browse(
     options.focus.clear();
     let compact = options.compact;
     let all = items(cx.work, studios);
+    // Search, chips and the toolbar.
+    let inset = theme.space(Space::S5);
+    let right = Rect::from_min_max(
+        pos2(
+            body.left() + if compact { 0.0 } else { inset },
+            body.top() + if compact { 0.0 } else { inset },
+        ),
+        pos2(
+            body.right() - if compact { 0.0 } else { inset },
+            body.bottom(),
+        ),
+    );
+    let mut area = ui.new_child(
+        UiBuilder::new()
+            .max_rect(right)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    area.set_clip_rect(right.intersect(ui.clip_rect()));
+    let shown = header(
+        &mut area,
+        right.width(),
+        state,
+        options.hint.clone(),
+        compact,
+        studios,
+        &all,
+        cx,
+        theme,
+        true,
+    );
+
+    // The cards.
+    if shown.is_empty() {
+        let message = if all.is_empty() {
+            tr!("start-no-projects")
+        } else {
+            tr!("start-none-match")
+        };
+        area.add_space(40.0);
+        area.vertical_centered(|ui| {
+            ui.label(
+                egui::RichText::new(message)
+                    .color(theme.muted)
+                    .size(theme.ui_size),
+            );
+        });
+        return events;
+    }
+    let pictures = picture_textures(&shown, thumbs, cx);
+    let mut clicks = Vec::new();
+    egui::ScrollArea::vertical()
+        .id_salt("sue-paint-start-projects")
+        .auto_shrink([false, false])
+        .show(&mut area, |ui| {
+            let shape = Shape {
+                view: state.view,
+                tick: !compact,
+                armed: options.discard_armed.clone(),
+                single: false,
+            };
+            let drawn = cards(ui, &shown, &pictures, studios, &shape, state, theme);
+            card_spots(ui, &shown, drawn, state.view, theme, options, cx, &mut clicks);
+        });
+    events.extend(take_clicks(clicks, &shown, state, options, cx));
+    events
+}
+
+/// The browser's header, drawn into `area` (`width` wide): the search,
+/// the studio and type chips, and the tags. With `toolbar`, the toolbar
+/// (sort, view, select, move, remove) follows. Returns the items shown,
+/// after the search, chips and tags have filtered them.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the browser's header: its parts are the browser's"
+)]
+fn header(
+    area: &mut Ui,
+    width: f32,
+    state: &mut ProjectsState,
+    hint: Option<String>,
+    compact: bool,
+    studios: &[Studio<'_>],
+    all: &[Item],
+    cx: &mut AppletContext<'_>,
+    theme: &Theme,
+    toolbar: bool,
+) -> Vec<Item> {
     // A label just added is renamed once it shows.
     if let Some(name) = state.adding.take() {
         if cx.work.labels().contains(&name) {
@@ -147,210 +233,14 @@ pub fn browse(
         state.shelf = Shelf::All;
     }
 
-    // The label column.
-    let inset = theme.space(Space::S5);
-    let column = if compact {
-        Rect::from_min_max(body.min, pos2(body.left(), body.bottom()))
-    } else {
-        Rect::from_min_size(
-            body.min + Vec2::splat(inset),
-            vec2(COLUMN, body.height() - inset * 2.0),
-        )
-    };
-    let mut col = ui.new_child(
-        UiBuilder::new()
-            .max_rect(column)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    let label = match &state.shelf {
-        Shelf::Label(label) => Some(label.clone()),
-        _ => None,
-    };
-    if !compact {
-        col.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            let size = Vec2::splat(28.0);
-            let (add, _) = ui.allocate_exact_size(size, Sense::hover());
-            if page::icon_button(ui, add, Icon::Plus, &tr!("start-add-label"), false, theme)
-                .clicked()
-            {
-                let mut name = tr!("start-new-label");
-                let mut n = 2;
-                while cx.work.labels().contains(&name) {
-                    name = format!("{} {n}", tr!("start-new-label"));
-                    n += 1;
-                }
-                cx.request(ShellRequest::Labels(LabelEdit::Add(name.clone())));
-                state.adding = Some(name);
-            }
-            let (delete, _) = ui.allocate_exact_size(size, Sense::hover());
-            if page::icon_button_enabled(
-                ui,
-                delete,
-                Icon::Delete,
-                &tr!("start-delete-label"),
-                false,
-                label.is_some(),
-                theme,
-            )
-            .clicked()
-                && let Some(label) = &label
-            {
-                cx.request(ShellRequest::Labels(LabelEdit::Remove(label.clone())));
-                state.shelf = Shelf::All;
-            }
-            let (rename, _) = ui.allocate_exact_size(size, Sense::hover());
-            if page::icon_button_enabled(
-                ui,
-                rename,
-                Icon::Rename,
-                &tr!("start-rename-label"),
-                false,
-                label.is_some(),
-                theme,
-            )
-            .clicked()
-                && let Some(label) = &label
-            {
-                state.renaming = Some((label.clone(), label.clone()));
-            }
-        });
-        col.add_space(6.0);
-        col.spacing_mut().item_spacing.y = 3.0;
-        let mut shelves = vec![
-            (Shelf::All, Icon::All, tr!("start-all")),
-            (Shelf::Favorite, Icon::Heart, tr!("start-favorite")),
-        ];
-        shelves.extend(
-            cx.work
-                .labels()
-                .iter()
-                .map(|label| (Shelf::Label(label.clone()), Icon::Tag, label.clone())),
-        );
-        let width = column.width();
-        for (shelf, glyph, name) in shelves {
-            if let (Shelf::Label(label), Some((from, text))) = (&shelf, state.renaming.as_mut())
-                && *label == *from
-            {
-                let response = col.add_sized(
-                    vec2(width, 26.0),
-                    egui::TextEdit::singleline(text).font(theme.font(theme.ui_size)),
-                );
-                response.request_focus();
-                let enter = col.input(|input| input.key_pressed(egui::Key::Enter));
-                let escape = col.input(|input| input.key_pressed(egui::Key::Escape));
-                if enter || (response.lost_focus() && !escape) {
-                    let to = text.trim().to_owned();
-                    if !to.is_empty() && to != *from {
-                        cx.request(ShellRequest::Labels(LabelEdit::Rename {
-                            from: from.clone(),
-                            to: to.clone(),
-                        }));
-                        state.shelf = Shelf::Label(to);
-                    }
-                    state.renaming = None;
-                } else if escape {
-                    state.renaming = None;
-                }
-                continue;
-            }
-            let row = Category {
-                glyph: Some(glyph),
-                label: name,
-                depth: 0,
-                open: None,
-            };
-            let (click, response) =
-                page::category(&mut col, width, &row, state.shelf == shelf, theme);
-            if click.is_some() {
-                state.shelf = shelf.clone();
-                state.chosen.clear();
-                state.armed = false;
-            }
-            if let Shelf::Label(label) = &shelf {
-                // Chosen projects drop onto a label with a right click.
-                response.context_menu(|ui| {
-                    if ui
-                        .add_enabled(
-                            !state.chosen.is_empty(),
-                            egui::Button::new(tr!("start-move-chosen-here")),
-                        )
-                        .clicked()
-                    {
-                        for key in &state.chosen {
-                            if let Some(item) = all.iter().find(|item| &item.key == key) {
-                                cx.request(ShellRequest::Labels(LabelEdit::Mark {
-                                    path: item.path.clone(),
-                                    label: label.clone(),
-                                    on: true,
-                                }));
-                            }
-                        }
-                        ui.close();
-                    }
-                    if ui.button(tr!("start-rename-label")).clicked() {
-                        state.renaming = Some((label.clone(), label.clone()));
-                        ui.close();
-                    }
-                    if ui.button(tr!("start-delete-label")).clicked() {
-                        cx.request(ShellRequest::Labels(LabelEdit::Remove(label.clone())));
-                        ui.close();
-                    }
-                });
-            }
-        }
-    }
-
-    // Search, chips and the toolbar.
-    let right = Rect::from_min_max(
-        pos2(
-            column.right() + if compact { 0.0 } else { inset },
-            body.top() + if compact { 0.0 } else { inset },
-        ),
-        pos2(
-            body.right() - if compact { 0.0 } else { inset },
-            body.bottom(),
-        ),
-    );
-    let mut area = ui.new_child(
-        UiBuilder::new()
-            .max_rect(right)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    area.set_clip_rect(right.intersect(ui.clip_rect()));
     page::search_box(
-        &mut area,
+        area,
         &mut state.search,
-        &options
-            .hint
-            .clone()
-            .unwrap_or_else(|| tr!("start-search-projects")),
-        right.width(),
+        &hint.unwrap_or_else(|| tr!("start-search-projects")),
+        width,
         theme,
     );
     area.add_space(8.0);
-    if compact {
-        let mut shelves = vec![
-            (Shelf::All, tr!("start-all")),
-            (Shelf::Favorite, tr!("start-favorite")),
-        ];
-        shelves.extend(
-            cx.work
-                .labels()
-                .iter()
-                .map(|label| (Shelf::Label(label.clone()), label.clone())),
-        );
-        area.horizontal_wrapped(|ui| {
-            for (shelf, name) in shelves {
-                if page::chip(ui, &name, state.shelf == shelf, theme).clicked() {
-                    state.shelf = shelf;
-                    state.chosen.clear();
-                    state.armed = false;
-                }
-            }
-        });
-        area.add_space(8.0);
-    }
     // With two rows of chips, both rows start where the wider name ends.
     let names = (studios.len() > 1).then(|| {
         let font = theme.font(theme.small_size + 1.0);
@@ -394,7 +284,8 @@ pub fn browse(
         });
         area.add_space(8.0);
     }
-    area.horizontal(|ui| {
+    let labels: Vec<String> = cx.work.labels().iter().cloned().collect();
+    area.horizontal_wrapped(|ui| {
         name(ui, tr!("start-type"));
         for kind in Type::ALL {
             let on = state.types.contains(&(kind as u8));
@@ -406,9 +297,97 @@ pub fn browse(
                 }
             }
         }
+        // The tags: Favorite, then every label. A tag that is on is the
+        // shelf shown; clicking it again shows everything. Right click
+        // renames, deletes, or moves the chosen files onto a label.
+        if page::chip(ui, &tr!("start-favorite"), state.shelf == Shelf::Favorite, theme).clicked() {
+            state.shelf = if state.shelf == Shelf::Favorite {
+                Shelf::All
+            } else {
+                Shelf::Favorite
+            };
+            state.chosen.clear();
+            state.armed = false;
+        }
+        for label in &labels {
+            let tag = Shelf::Label(label.clone());
+            if let Some((from, text)) = state.renaming.as_mut()
+                && *from == *label
+            {
+                let response = ui.add(
+                    egui::TextEdit::singleline(text)
+                        .desired_width(120.0)
+                        .font(theme.font(theme.ui_size)),
+                );
+                response.request_focus();
+                let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
+                let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
+                if enter || (response.lost_focus() && !escape) {
+                    let to = text.trim().to_owned();
+                    if !to.is_empty() && to != *from {
+                        cx.request(ShellRequest::Labels(LabelEdit::Rename {
+                            from: from.clone(),
+                            to: to.clone(),
+                        }));
+                        state.shelf = Shelf::Label(to);
+                    }
+                    state.renaming = None;
+                } else if escape {
+                    state.renaming = None;
+                }
+                continue;
+            }
+            let on = state.shelf == tag;
+            let chip = page::chip(ui, label, on, theme);
+            if chip.clicked() {
+                state.shelf = if on { Shelf::All } else { tag.clone() };
+                state.chosen.clear();
+                state.armed = false;
+            }
+            chip.context_menu(|ui| {
+                if ui
+                    .add_enabled(
+                        !state.chosen.is_empty(),
+                        egui::Button::new(tr!("start-move-chosen-here")),
+                    )
+                    .clicked()
+                {
+                    for key in &state.chosen {
+                        if let Some(item) = all.iter().find(|item| &item.key == key) {
+                            cx.request(ShellRequest::Labels(LabelEdit::Mark {
+                                path: item.path.clone(),
+                                label: label.clone(),
+                                on: true,
+                            }));
+                        }
+                    }
+                    ui.close();
+                }
+                if ui.button(tr!("start-rename-label")).clicked() {
+                    state.renaming = Some((label.clone(), label.clone()));
+                    ui.close();
+                }
+                if ui.button(tr!("start-delete-label")).clicked() {
+                    cx.request(ShellRequest::Labels(LabelEdit::Remove(label.clone())));
+                    ui.close();
+                }
+            });
+        }
+        // + makes a new tag, named at once so it can be renamed.
+        let (add, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+        if page::icon_button(ui, add, Icon::Plus, &tr!("start-add-label"), false, theme).clicked() {
+            let mut name = tr!("start-new-label");
+            let mut n = 2;
+            while cx.work.labels().contains(&name) {
+                name = format!("{} {n}", tr!("start-new-label"));
+                n += 1;
+            }
+            cx.request(ShellRequest::Labels(LabelEdit::Add(name.clone())));
+            state.adding = Some(name);
+        }
     });
     area.add_space(8.0);
-    let shown = shown(&all, state, cx.work);
+    let shown = shown(all, state, cx.work);
     state
         .chosen
         .retain(|key| all.iter().any(|item| &item.key == key));
@@ -417,7 +396,8 @@ pub fn browse(
         .filter(|item| state.chosen.contains(&item.key))
         .cloned()
         .collect();
-    toolbar_frame(&mut area, right.width(), theme, |ui| {
+    if toolbar {
+        toolbar_frame(area, width, theme, |ui| {
         if compact {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 view_buttons(ui, &mut state.view, false, theme);
@@ -524,26 +504,87 @@ pub fn browse(
             );
         });
     });
+    }
     area.add_space(10.0);
 
-    // The cards.
-    if shown.is_empty() {
-        let message = if all.is_empty() {
-            tr!("start-no-projects")
-        } else {
-            tr!("start-none-match")
-        };
-        area.add_space(40.0);
-        area.vertical_centered(|ui| {
-            ui.label(
-                egui::RichText::new(message)
-                    .color(theme.muted)
-                    .size(theme.ui_size),
-            );
-        });
-        return events;
-    }
-    let pictures: Vec<Option<(egui::TextureId, [u32; 2])>> = shown
+    area.add_space(10.0);
+    shown
+}
+
+
+/// Jump back in, as a feed: the header of the browser (search, studio and
+/// type chips, tags) over the most recent work, one card per row, in a
+/// column of at most [`FEED_WIDTH`] centred in `ui`. Its cards draw
+/// straight into `ui`, so the page it sits in scrolls them: there is no
+/// box and no scroll of its own. Kept work's cards carry Recover and
+/// Discard as in the browser. Returns the events the cards asked for.
+pub fn feed(
+    ui: &mut Ui,
+    (state, options): (&mut ProjectsState, &mut Browse),
+    thumbs: &mut Thumbs,
+    studios: &[Studio<'_>],
+    cx: &mut AppletContext<'_>,
+    theme: &Theme,
+) -> Vec<Event> {
+    options.drawn.clear();
+    options.focus.clear();
+    let all = items(cx.work, studios);
+    let available = ui.available_width();
+    let width = available.min(FEED_WIDTH);
+    let hint = options.hint.clone();
+    let mut events = Vec::new();
+    let mut clicks = Vec::new();
+    let mut shown = Vec::new();
+    ui.horizontal(|ui| {
+        ui.add_space(((available - width) / 2.0).max(0.0));
+        ui.allocate_ui_with_layout(
+            vec2(width, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                shown = header(
+                    ui, width, state, hint, false, studios, &all, cx, theme, false,
+                );
+                if shown.is_empty() {
+                    let message = if all.is_empty() {
+                        tr!("start-no-projects")
+                    } else {
+                        tr!("start-none-match")
+                    };
+                    ui.label(
+                        egui::RichText::new(message)
+                            .color(theme.muted)
+                            .size(theme.ui_size),
+                    );
+                    return;
+                }
+                let pictures = picture_textures(&shown, thumbs, cx);
+                let shape = Shape {
+                    view: View::Large,
+                    tick: false,
+                    armed: options.discard_armed.clone(),
+                    single: true,
+                };
+                let drawn = cards(ui, &shown, &pictures, studios, &shape, state, theme);
+                card_spots(ui, &shown, drawn, View::Large, theme, options, cx, &mut clicks);
+            },
+        );
+    });
+    events.extend(take_clicks(clicks, &shown, state, options, cx));
+    events
+}
+
+/// The widest a feed card grows, in points: a phone's width is the feed's
+/// width when it is narrower.
+pub const FEED_WIDTH: f32 = 720.0;
+
+/// Each item's picture, made in the background: its texture and size, or
+/// `None` while it is not ready.
+fn picture_textures(
+    shown: &[Item],
+    thumbs: &mut Thumbs,
+    cx: &mut AppletContext<'_>,
+) -> Vec<Option<(egui::TextureId, [u32; 2])>> {
+    shown
         .iter()
         .map(|item| {
             let studio = item.studio.as_ref();
@@ -554,33 +595,41 @@ pub fn browse(
                     .map(|texture| (texture, thumb.size))
             })
         })
-        .collect();
-    let mut clicks = Vec::new();
-    egui::ScrollArea::vertical()
-        .id_salt("sue-paint-start-projects")
-        .auto_shrink([false, false])
-        .show(&mut area, |ui| {
-            let shape = Shape {
-                view: state.view,
-                tick: !compact,
-                armed: options.discard_armed.clone(),
-            };
-            let drawn = cards(ui, &shown, &pictures, studios, &shape, state, theme);
-            for (index, click, response) in drawn {
-                let item = &shown[index];
-                options
-                    .drawn
-                    .push((Spot::Card(item.key.clone()), response.rect));
-                options.focus.push(response.clone());
-                if let ProjectKey::Kept(id) = &item.key {
-                    let [recover, discard] = kept_buttons(ui, &response, state.view, theme);
-                    options.drawn.push((Spot::Recover(id.clone()), recover));
-                    options.drawn.push((Spot::Discard(id.clone()), discard));
-                }
-                if let Some(click) = click {
-                    clicks.push((index, click));
-                }
-                response.context_menu(|ui| {
+        .collect()
+}
+
+/// Records where each card of `drawn` and each of kept work's two buttons
+/// are, and its context menu; the clicks it gets are collected into
+/// `clicks` for [`take_clicks`].
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one step of drawing the cards; its parts are the browser's"
+)]
+fn card_spots(
+    ui: &mut Ui,
+    shown: &[Item],
+    drawn: Vec<(usize, Option<Click>, egui::Response)>,
+    view: View,
+    theme: &Theme,
+    options: &mut Browse,
+    cx: &mut AppletContext<'_>,
+    clicks: &mut Vec<(usize, Click)>,
+) {
+    for (index, click, response) in drawn {
+        let item = &shown[index];
+        options
+            .drawn
+            .push((Spot::Card(item.key.clone()), response.rect));
+        options.focus.push(response.clone());
+        if let ProjectKey::Kept(id) = &item.key {
+            let [recover, discard] = kept_buttons(ui, &response, view, theme);
+            options.drawn.push((Spot::Recover(id.clone()), recover));
+            options.drawn.push((Spot::Discard(id.clone()), discard));
+        }
+        if let Some(click) = click {
+            clicks.push((index, click));
+        }
+        response.context_menu(|ui| {
                     if ui.button(tr!("start-open")).clicked() {
                         clicks.push((index, Click::Open));
                         ui.close();
@@ -597,8 +646,19 @@ pub fn browse(
                         ui.close();
                     }
                 });
-            }
-        });
+    }
+}
+
+/// Acts on the clicks [`card_spots`] collected: opens, ticks, favorites,
+/// details, and the two steps of a discard. Returns what the host must do.
+fn take_clicks(
+    clicks: Vec<(usize, Click)>,
+    shown: &[Item],
+    state: &mut ProjectsState,
+    options: &mut Browse,
+    cx: &mut AppletContext<'_>,
+) -> Vec<Event> {
+    let mut events = Vec::new();
     for (index, click) in clicks {
         let Some(item) = shown.get(index) else {
             continue;
@@ -670,6 +730,8 @@ struct Shape {
     tick: bool,
     /// The kept work whose Discard asks again.
     armed: Option<String>,
+    /// One card per row, whatever the width (the feed).
+    single: bool,
 }
 
 /// Lays the cards of `shown` out as `shape` says, in the width there is:
@@ -792,7 +854,11 @@ fn cards(
     } else {
         theme.space(Space::S9) * 3.0
     };
-    let columns = ((width + gap) / (least + gap)).floor().max(1.0) as usize;
+    let columns = if shape.single {
+        1
+    } else {
+        ((width + gap) / (least + gap)).floor().max(1.0) as usize
+    };
     let card_width = ((width - gap * (columns - 1) as f32) / columns as f32).floor();
     let footer = ListRow::height(theme, density, true);
     let size = vec2(card_width, (card_width * 0.75).round() + footer);

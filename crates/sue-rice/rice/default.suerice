@@ -46,6 +46,7 @@ io {
   byte_map_width: 64;               /* [16..1024] Columns in the byte map of unknown files */
   max_ingest_mib: 512;              /* [1..4096] Largest file Sue opens (MiB) */
   convert_dir: "";                  /* @text Folder for exported and batch converted files (empty saves next to the source) */
+  save_dir: "";                     /* @text Folder for save files (empty: Sue's own folder) */
 }
 
 audio {

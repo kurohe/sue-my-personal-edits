@@ -7,7 +7,7 @@ use sue_model::picture::{self, LayerKind};
 use sue_wm::{AppletContext, Call, Command, Facts, Flags, ItemState};
 
 use super::{doc_open, flag, when};
-use crate::dialogs::{ConvertDialog, Dialog, PerspectiveDialog};
+use crate::dialogs::{ConvertDialog, Dialog};
 use crate::doc;
 use crate::filters::Filter;
 use crate::select::{Op, Selection};
@@ -181,12 +181,6 @@ fn link_ruler_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemSta
     })
 }
 
-fn link_guide_state(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
-    paint.doc().map_or(ItemState::off(), |doc| {
-        flag(crate::rulers::guides_linked(facts.arena, doc.picture))
-    })
-}
-
 // What they do.
 
 /// Link Ruler to Layer: the rulers move with the layer they belong to
@@ -204,19 +198,6 @@ fn link_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
         }
         None => cx.notify(tr!("pick-a-layer-for-the-ruler")),
     }
-}
-
-/// Link guide to ruler: guides show only where the rulers do, or on
-/// every layer again. One undo step.
-fn link_guide(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    let Some(picture) = paint.picture() else {
-        return;
-    };
-    let on = !crate::rulers::guides_linked(&cx.world.arena, picture);
-    SuePaint::apply(
-        cx,
-        crate::rulers::link_guide_edit(picture, on, &tr!("link-guide-to-ruler")),
-    );
 }
 
 /// Makes `id` the current layer once `edit` went in.
@@ -407,12 +388,6 @@ fn show_rulers(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
     }
 }
 
-fn perspective_ruler(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
-    if paint.picture().is_some() {
-        paint.dialog = Some(Dialog::Perspective(PerspectiveDialog::new(2)));
-    }
-}
-
 /// A symmetrical ruler or a concentric circle ruler in the middle of the
 /// canvas, picked and shown.
 fn middle_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, symmetry: bool) {
@@ -478,12 +453,11 @@ fn delete_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     };
     let rulers = crate::rulers::Rulers::of(&cx.world.arena, picture);
     let mut edit = doc::Edit::new(tr!("delete-ruler"));
-    for key in crate::rulers::ALL.into_iter().chain(crate::rulers::MORE) {
+    for key in crate::rulers::ALL {
         if rulers.text(key).is_some() {
             edit = edit.then(SetProperty::remove(picture, key));
         }
     }
-    paint.vanishing_line = None;
     if !edit.is_empty() {
         SuePaint::apply(cx, edit);
     }
@@ -1291,12 +1265,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         .icon("tool-ruler")
         .state(show_rulers_state),
     c(
-        "layer.ruler.perspective",
-        "create-perspective-ruler-ellipsis",
-        perspective_ruler,
-    )
-    .icon("tool-ruler"),
-    c(
         "layer.ruler.symmetry",
         "create-symmetrical-ruler",
         symmetry_ruler,
@@ -1444,9 +1412,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
     c("layer.ruler.link_layer", "link-ruler-to-layer", link_ruler)
         .icon("tool-ruler")
         .state(link_ruler_state),
-    c("layer.ruler.link_guide", "link-guide-to-ruler", link_guide)
-        .icon("tool-ruler")
-        .state(link_guide_state),
 ];
 
 #[cfg(test)]

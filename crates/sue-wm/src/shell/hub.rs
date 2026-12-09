@@ -36,9 +36,6 @@ pub const NARROW: f32 = 560.0;
 /// The id of the Hub's Home place.
 pub const HUB_HOME: &str = "home";
 
-/// The id of the Hub's Files place.
-pub const HUB_FILES: &str = "files";
-
 /// What a card or a row of the Hub's Files place does when clicked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HubRow {
@@ -50,64 +47,17 @@ pub enum HubRow {
     Discard(String),
 }
 
-/// A shelf of Your work: the Files place, sorted and filtered for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum WorkShelf {
-    /// Everything, newest first.
-    Recent,
-    /// Sue projects only.
-    Projects,
-    /// The work Sue kept that nobody saved.
-    Unsaved,
-    /// What was marked a favorite.
-    Favorites,
-}
-
-impl WorkShelf {
-    /// Every shelf, in the order Home shows them.
-    pub const ALL: [Self; 4] = [Self::Recent, Self::Projects, Self::Unsaved, Self::Favorites];
-
-    /// Its name.
-    #[must_use]
-    pub fn label(self) -> String {
-        match self {
-            Self::Recent => tr!("recent"),
-            Self::Projects => tr!("hub-projects"),
-            Self::Unsaved => tr!("hub-unsaved-work"),
-            Self::Favorites => tr!("hub-favorites"),
-        }
-    }
-
-    /// Its icon.
-    #[must_use]
-    pub const fn icon(self) -> Icon {
-        match self {
-            Self::Recent => Icon::Recent,
-            Self::Projects => Icon::Projects,
-            Self::Unsaved => Icon::Recover,
-            Self::Favorites => Icon::Heart,
-        }
-    }
-}
-
 /// A button of the Hub other than a studio's card (those are in
 /// [`Shell::hub_boxes`]) and a file's card (in [`Shell::hub_rows`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HubButton {
-    /// A place in the rail or the tab bar, by its id: [`HUB_HOME`], [`HUB_FILES`]
-    /// or an applet's.
+    /// A place in the rail or the tab bar, by its id: [`HUB_HOME`] or an
+    /// applet's.
     Place(String),
     /// New: a menu of every studio's kinds of work.
     New,
     /// Open: the system's open dialog.
     Open,
-    /// A button of Your work: the Files place on that shelf.
-    Work(WorkShelf),
-    /// Folder: Sue's home folder in the system's file manager (only where
-    /// there is one).
-    Folder,
-    /// All Files, beside Jump back in.
-    AllFiles,
     /// A card of Jump back in, by its file.
     Jump(PathBuf),
     /// The search field of the top bar: the command palette.
@@ -119,16 +69,6 @@ pub enum HubButton {
     /// The menu of the Files place: rebuild thumbnails, forget missing
     /// files, clear finished transfers.
     Upkeep,
-    /// A kind of work under Start Something New, which Home shows while
-    /// there is no work to jump back into: the studio that makes it and
-    /// the template's key.
-    Start(AppletId, String),
-    /// Good to Know's Find Any Command: the command palette.
-    FindCommands,
-    /// Good to Know's Open Your Files: the system's open dialog.
-    OpenFiles,
-    /// Good to Know's Make Sue Yours: Settings.
-    MakeItYours,
 }
 
 /// What the Hub was asked to do this frame, done after drawing.
@@ -136,8 +76,6 @@ pub enum HubButton {
 enum HubAct {
     /// Go to a place.
     Place(String),
-    /// Go to Files on a shelf of Your work.
-    Work(WorkShelf),
     /// Open a studio or tool.
     Applet(AppletId),
     /// Pin a studio, or take its pin away.
@@ -219,12 +157,6 @@ impl Shell {
                 icon: Icon::Home,
                 applet: None,
             },
-            Place {
-                id: HUB_FILES.to_owned(),
-                label: tr!("hub-files"),
-                icon: Icon::Files,
-                applet: None,
-            },
         ];
         for (manifest, applet) in io.applets.iter() {
             let _language = sue_lang::scope(&crate::applet_language(&io.world.rice, &manifest.id));
@@ -303,8 +235,18 @@ impl Shell {
                 .iter()
                 .map(|place| (place.id.clone(), place.label.clone(), place.icon))
                 .collect();
-            let (nav, pane) = kit::split_area(area, narrow, density, theme);
-            let (clicked, rects) = kit::places(ui, nav, &items, &current, narrow, theme);
+            // Home alone needs no rail: its page takes the whole Hub.
+            let rail = items.len() > 1;
+            let (nav, pane) = if rail {
+                kit::split_area(area, narrow, density, theme)
+            } else {
+                (Rect::from_min_size(area.min, egui::Vec2::ZERO), area)
+            };
+            let (clicked, rects) = if rail {
+                kit::places(ui, nav, &items, &current, narrow, theme)
+            } else {
+                (None, Vec::new())
+            };
             for (id, response) in rects {
                 if id == current {
                     self.hub.first = Some(response.clone());
@@ -323,15 +265,15 @@ impl Shell {
             );
             pane_ui.set_clip_rect(pane.intersect(area));
             match current.as_str() {
-                HUB_HOME => self.home_ui(&mut pane_ui, pane, io, theme, narrow, &mut acts),
-                HUB_FILES => {
+                HUB_HOME => {
                     let view = self.view(now, dt);
-                    self.files_ui(
+                    self.home_ui(
                         &mut pane_ui,
                         pane,
                         io,
                         theme,
                         view,
+                        narrow,
                         narrow || touch,
                         &mut acts,
                     );
@@ -395,10 +337,6 @@ impl Shell {
             HubAct::Place(id) => {
                 self.discard_armed = None;
                 self.hub_place = (id != HUB_HOME).then_some(id);
-            }
-            HubAct::Work(shelf) => {
-                self.hub.files = files::state_for(shelf);
-                self.hub_place = Some(HUB_FILES.to_owned());
             }
             HubAct::Applet(id) => self.open(id, io.applets),
             HubAct::Pin(id) => {

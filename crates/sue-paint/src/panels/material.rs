@@ -23,7 +23,8 @@ use crate::panels::item_bank::CanvasDrop;
 use crate::studio::SuePaint;
 
 /// The commands of the Material palette's menu.
-pub(crate) const MENU_COMMANDS: [&str; 6] = [
+pub(crate) const MENU_COMMANDS: [&str; 7] = [
+    "material.add",
     "material.paste",
     "material.favorite",
     "material.delete",
@@ -309,6 +310,10 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
         theme: &Theme,
     ) {
+        // Files the Add button copied in are on the library's list now.
+        if self.hub.settle_copies(cx) {
+            self.material_thumbs.clear();
+        }
         let all = self.material_entries(cx);
         // Edit, Register Material picks the material it made.
         if let Some(name) = self.material_pick.take()
@@ -340,7 +345,7 @@ impl SuePaint {
         let body = body.shrink(pad);
         // The search and the size buttons.
         let top = Rect::from_min_size(body.min, vec2(body.width(), control));
-        let sizes = 3.0 * (button + gap);
+        let sizes = 4.0 * (button + gap);
         let mut search = std::mem::take(&mut self.extras.material.search);
         {
             let mut inner = crate::panels::child(ui, top, "material-search");
@@ -358,6 +363,7 @@ impl SuePaint {
         let buttons = crate::panels::child(ui, top, "material-sizes");
         let mut x = top.right() - sizes + gap;
         for (command, icon) in [
+            ("material.add", Icon::Plus),
             ("material.size_small", Icon::ViewGridSmall),
             ("material.size_large", Icon::ViewGrid),
             ("material.size_list", Icon::ViewList),

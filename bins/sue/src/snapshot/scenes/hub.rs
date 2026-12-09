@@ -1,7 +1,7 @@
 //! Scenes of the Hub.
 
 use egui::Rect;
-use sue_wm::{HubButton, ShellRequest};
+use sue_wm::ShellRequest;
 
 use super::super::Tour;
 use super::to_the_hub;
@@ -15,16 +15,6 @@ fn hub_box(runtime: &Runtime, applet: &str) -> Option<(Rect, Rect)> {
         .iter()
         .find(|(id, _, _)| id.as_str() == applet)
         .map(|(_, rect, pin)| (*rect, *pin))
-}
-
-/// Where the Hub drew `button` in the last frame.
-fn hub_button(runtime: &Runtime, button: &HubButton) -> Option<Rect> {
-    runtime
-        .shell
-        .hub_buttons()
-        .iter()
-        .find(|(drawn, _)| drawn == button)
-        .map(|(_, rect)| *rect)
 }
 
 /// Lets the Hub's thumbnails finish, so the cards show their pictures.
@@ -109,18 +99,6 @@ pub(super) fn lists(tour: &mut Tour<'_>) -> Result<(), String> {
         tour.shoot(name)?;
         unwear(tour)?;
     }
-    // Your work's Unsaved Work button opens Files on the kept work.
-    if let Some(button) = hub_button(&tour.runtime, &HubButton::Work(sue_wm::WorkShelf::Unsaved)) {
-        tour.camera.click(button.center());
-    }
-    thumbnails(tour);
-    tour.shoot("31b-hub-files-unsaved")?;
-    // Home's All Files opens Files on everything, newest first.
-    to_the_hub(tour);
-    thumbnails(tour);
-    if let Some(button) = hub_button(&tour.runtime, &HubButton::AllFiles) {
-        tour.camera.click(button.center());
-    }
     thumbnails(tour);
     tour.shoot("31c-hub-files")?;
     for (preset, name) in [
@@ -135,14 +113,11 @@ pub(super) fn lists(tour: &mut Tour<'_>) -> Result<(), String> {
     Ok(())
 }
 
-/// The Hub on a touch screen: Home, then Files.
+/// The Hub on a touch screen: Home, with Jump Back In.
 pub(super) fn touch(tour: &mut Tour<'_>, prefix: &str) -> Result<(), String> {
     to_the_hub(tour);
     thumbnails(tour);
     tour.shoot(&format!("{prefix}-hub"))?;
-    tour.request(ShellRequest::HubPlace(sue_wm::HUB_FILES.to_owned()));
-    thumbnails(tour);
-    tour.shoot(&format!("{prefix}-hub-files"))?;
     to_the_hub(tour);
     Ok(())
 }

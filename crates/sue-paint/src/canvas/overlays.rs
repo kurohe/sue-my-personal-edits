@@ -254,7 +254,11 @@ impl SuePaint {
                             super::shape::line_constrained(
                                 [from.x, from.y],
                                 [to.x, to.y],
-                                sub.angle_step,
+                                if sub.mode == 9 && sub.omni_right_angle && !sub.omni_perspective {
+                                    90.0
+                                } else {
+                                    sub.angle_step
+                                },
                                 self.modifiers.shift,
                             )
                         } else {
@@ -434,15 +438,21 @@ impl SuePaint {
                 .iter()
                 .find(|sub| sub.mode == 0)
                 .map_or(1, |sub| crate::rulers::turns(sub.lines, sub.mirror));
+            let segments = self
+                .toolbox
+                .subs(Tool::Ruler)
+                .iter()
+                .find(|sub| sub.mode == 9)
+                .is_some_and(|sub| sub.omni_segment && !sub.omni_perspective);
             let rulers = crate::rulers::Rulers::seen(&cx.world.arena, doc.picture, doc.layer);
             ruler_overlay(
                 &painter,
                 &rulers,
-                self.vanishing_line,
                 [
                     doc.ruler_on && crate::commands::special_snaps(&cx.world.arena, doc.picture),
                     doc.snap_ruler,
                 ],
+                segments,
                 turns,
                 size,
                 view.zoom,
@@ -769,15 +779,14 @@ pub(super) fn segment_distance(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 /// Draws `rulers` (picture pixels, `screen` maps them) in the theme's
-/// accent, faint while their snapping (`[special, linear]`) is off,
-/// with the first line of a vanishing point still to be drawn dashed.
+/// accent, faint while their snapping (`[special, linear]`) is off.
 #[allow(clippy::too_many_arguments, reason = "the rulers and how they show")]
 #[expect(clippy::too_many_lines, reason = "one block per ruler")]
 fn ruler_overlay(
     painter: &egui::Painter,
     rulers: &crate::rulers::Rulers,
-    vanishing_line: Option<[[f32; 2]; 2]>,
     snapping: [bool; 2],
+    segments: bool,
     turns: u32,
     size: [u32; 2],
     zoom: f32,
@@ -810,36 +819,6 @@ fn ruler_overlay(
             stroke,
         );
     };
-    // Guides right across the picture, and the linear ruler's unit marks.
-    for guide in &rulers.guides {
-        let (from, to) = if guide.upright {
-            ([guide.at, 0.0], [guide.at, h])
-        } else {
-            ([0.0, guide.at], [w, guide.at])
-        };
-        painter.line_segment(
-            [screen(from), screen(to)],
-            Stroke::new(marks::firm(theme), linear),
-        );
-    }
-    if let (Some([a, b]), Some(step)) = (rulers.linear, rulers.linear_scale) {
-        let length = (b[0] - a[0]).hypot(b[1] - a[1]);
-        let count = (length / step).floor() as usize;
-        // Marks on screen at least 4 points apart, else none.
-        if length > 0.0 && step * zoom >= 4.0 && count <= 4000 {
-            let (dx, dy) = ((b[0] - a[0]) / length, (b[1] - a[1]) / length);
-            for index in 0..=count {
-                let along = index as f32 * step;
-                let at = [a[0] + dx * along, a[1] + dy * along];
-                // Every fifth mark longer, as on a ruler.
-                let tall = if index % 5 == 0 { 9.0 } else { 5.0 } / zoom.max(0.01);
-                painter.line_segment(
-                    [screen(at), screen([at[0] - dy * tall, at[1] + dx * tall])],
-                    Stroke::new(marks::hair(theme), linear),
-                );
-            }
-        }
-    }
     if let Some((center, angle)) = rulers.symmetry {
         let turns = turns.max(1);
         for line in 0..turns {
@@ -862,51 +841,44 @@ fn ruler_overlay(
             Stroke::new(marks::firm(theme), special),
         );
     }
-    if let Some(perspective) = &rulers.perspective {
-        // Lines from every vanishing point to the canvas edge, all round.
-        let corners = [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]];
-        let rim: Vec<[f32; 2]> = (0..4)
-            .flat_map(|side| {
-                let (a, b) = (corners[side], corners[(side + 1) % 4]);
-                (0..4).map(move |step| {
-                    let t = step as f32 / 4.0;
-                    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-                })
-            })
-            .collect();
-        let faint = Stroke::new(marks::hair(theme), special.gamma_multiply(0.4));
-        for point in &perspective.points {
-            for target in &rim {
-                painter.line_segment([screen(*point), screen(*target)], faint);
-            }
-        }
-        let (origin, direction) = perspective.eye_level();
-        across(origin, direction, Stroke::new(marks::firm(theme), special));
-        let upright = [-direction[1], direction[0]];
-        match perspective.points.len() {
-            1 => across(origin, upright, faint),
-            2 => {
-                if let Some(at) = rulers.eye_handle(size) {
-                    across(at, upright, faint);
+    if let Some(omni) = &rulers.omni {
+        // Each line runs right across, unless only its segment shows.
+        for [a, b] in &omni.lines {
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let length = dx.hypot(dy);
+            if length > 0.0 {
+                if segments {
+                    // Only between its two dots, no extension past them.
+                    painter.line_segment(
+                        [screen(*a), screen(*b)],
+                        Stroke::new(marks::firm(theme), linear),
+                    );
+                } else {
+                    across(*a, [dx / length, dy / length], Stroke::new(marks::firm(theme), linear));
                 }
             }
-            _ => {}
         }
-        for point in &perspective.points {
-            painter.circle_stroke(
-                screen(*point),
-                marks::ring_small(theme),
-                Stroke::new(marks::firm(theme), special),
-            );
-            painter.circle_filled(screen(*point), marks::speck_mid(theme), special);
+        if let Some(height) = omni.horizon {
+            // The horizon: flat across the picture, through both handles.
+            across([0.0, height], [1.0, 0.0], Stroke::new(marks::firm(theme), special));
         }
-        if let Some(at) = rulers.eye_handle(size) {
+        // Handles: the two on the horizon, or each end of the one line.
+        let handles: Vec<[f32; 2]> = if omni.horizon.is_some() {
+            omni.lines.iter().map(|line| line[0]).collect()
+        } else {
+            omni.lines.iter().flat_map(|line| line.iter().copied()).collect()
+        };
+        for point in handles {
             painter.rect_stroke(
-                Rect::from_center_size(screen(at), Vec2::splat(marks::square(theme))),
+                Rect::from_center_size(screen(point), Vec2::splat(marks::square(theme))),
                 egui::CornerRadius::ZERO,
                 Stroke::new(marks::firm(theme), special),
                 egui::StrokeKind::Middle,
             );
+        }
+        for (_, _, at) in omni.intersections() {
+            painter.circle_stroke(screen(at), marks::ring_small(theme), Stroke::new(marks::firm(theme), special));
+            painter.circle_filled(screen(at), marks::speck_mid(theme), special);
         }
     }
     match rulers.special {
@@ -967,30 +939,6 @@ fn ruler_overlay(
             points.push(first);
         }
         painter.add(Shape::line(points, Stroke::new(marks::firm(theme), linear)));
-    }
-    if let Some([a, b]) = rulers.linear {
-        painter.line_segment(
-            [screen(a), screen(b)],
-            Stroke::new(marks::bold(theme), linear),
-        );
-        for end in [a, b] {
-            painter.circle_filled(screen(end), marks::knob_small(theme), linear);
-        }
-    }
-    if let Some([a, b]) = vanishing_line {
-        let direction = [b[0] - a[0], b[1] - a[1]];
-        let length = direction[0].hypot(direction[1]).max(1e-3);
-        let direction = [direction[0] / length, direction[1] / length];
-        let ends = [
-            screen([a[0] - direction[0] * reach, a[1] - direction[1] * reach]),
-            screen([a[0] + direction[0] * reach, a[1] + direction[1] * reach]),
-        ];
-        painter.add(Shape::dashed_line(
-            &ends,
-            Stroke::new(marks::firm(theme), violet),
-            8.0,
-            5.0,
-        ));
     }
 }
 

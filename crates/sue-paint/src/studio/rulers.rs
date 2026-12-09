@@ -1,6 +1,5 @@
-//! Rulers made from paths, and perspective rulers.
+//! Rulers made from paths, and rulers placed on the picture.
 
-use sue_model::picture;
 use sue_wm::AppletContext;
 
 use super::SuePaint;
@@ -107,38 +106,6 @@ impl SuePaint {
             .position(|sub| sub.mode == mode)
         {
             self.toolbox.pick_sub(Tool::Ruler, index);
-        }
-    }
-
-    /// Lays a perspective ruler of `count` vanishing points on the
-    /// picture, as Create Perspective Ruler does.
-    pub(crate) fn make_perspective(&mut self, cx: &mut AppletContext<'_>, count: u32) {
-        let Some(picture) = self.picture() else {
-            return;
-        };
-        let Some(size) = cx
-            .world
-            .arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(picture::size)
-        else {
-            return;
-        };
-        let ruler = crate::rulers::Perspective::new(count, size);
-        let edit = crate::rulers::edit_shown(
-            &cx.world.arena,
-            picture,
-            crate::rulers::PERSPECTIVE,
-            Some(ruler.to_text()),
-            &tr!("create-perspective-ruler"),
-        );
-        if Self::apply(cx, edit) {
-            self.pick_ruler(1);
-            if let Some(doc) = self.doc_mut() {
-                doc.ruler_on = true;
-                doc.show_rulers = true;
-            }
         }
     }
 }

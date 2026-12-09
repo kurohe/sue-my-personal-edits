@@ -99,10 +99,11 @@ pub(crate) struct Doc {
     pub track: usize,
     /// Playing since then, from that frame.
     pub playing: Option<(sue_platform::time::Instant, u32)>,
-    /// Strokes follow the special, perspective and symmetrical rulers
-    /// (Snap to Special Ruler).
+    /// Strokes follow the special and symmetrical rulers (Snap to Special
+    /// Ruler).
     pub ruler_on: bool,
-    /// Strokes that start near the linear ruler follow it (Snap to Ruler).
+    /// Strokes that start near a curve, figure or pen ruler follow it
+    /// (Snap to Ruler).
     pub snap_ruler: bool,
     /// The rulers show, and strokes follow them (Show Ruler).
     pub show_rulers: bool,
@@ -630,12 +631,14 @@ pub struct SuePaint {
     pub(crate) dialog: Option<Dialog>,
     /// The color popup, while it is open.
     pub(crate) color_picking: Option<crate::dialogs::ColorPicking>,
+    /// The Omni Ruler's settings popup, while it is open.
+    pub(crate) omni_popup: Option<crate::dialogs::OmniPopup>,
+    /// The last press on the Ruler tool and when it was: a press close by
+    /// in time is the second of a double-click.
+    pub(crate) last_ruler_click: Option<(std::time::Instant, egui::Pos2)>,
     pub(crate) gesture: Option<Gesture>,
     /// Puppet warp, while it is on.
     pub(crate) warp: Option<WarpSession>,
-    /// The first of the two lines that make a vanishing point (Perspective
-    /// Ruler, Add vanishing point), in picture pixels.
-    pub(crate) vanishing_line: Option<[[f32; 2]; 2]>,
     /// The vector lines the Object tool has picked: their layer and
     /// indices.
     pub(crate) picked_lines: Option<(EntityId, Vec<usize>)>,
@@ -1032,9 +1035,10 @@ impl Default for SuePaint {
             menubar: MenuBar::new(),
             dialog: None,
             color_picking: None,
+            omni_popup: None,
+            last_ruler_click: None,
             gesture: None,
             warp: None,
-            vanishing_line: None,
             picked_lines: None,
             curve_points: Vec::new(),
             polyline: Vec::new(),

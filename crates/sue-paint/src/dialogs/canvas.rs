@@ -1,6 +1,6 @@
 //! The canvas's and layers' dialogs: Change Canvas Size, Change Image
 //! Resolution, Canvas Properties, Color Profile Preview Settings, Print,
-//! Convert Layer, New 3D Layer and Create Perspective Ruler. Register
+//! Convert Layer and New 3D Layer. Register
 //! Material is in `register.rs`.
 
 use std::sync::{Arc, Mutex};
@@ -145,26 +145,6 @@ pub(crate) struct CanvasProperties {
     pub paper: Option<sue_core::EntityId>,
     pub paper_color: [u8; 3],
     pub paper_shown: bool,
-}
-
-/// Create Perspective Ruler: how many vanishing points, and whether the
-/// ruler gets a new layer of its own (on at first, as in Clip Studio
-/// Paint).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PerspectiveDialog {
-    /// 1 to 3.
-    pub count: u32,
-    pub new_layer: bool,
-}
-
-impl PerspectiveDialog {
-    /// The dialog for a ruler of `count` vanishing points, on a new layer.
-    pub(crate) fn new(count: u32) -> Self {
-        Self {
-            count: count.clamp(1, 3),
-            new_layer: true,
-        }
-    }
 }
 
 /// Convert Layer: what the layer becomes, as Clip Studio Paint's dialog
@@ -786,46 +766,6 @@ pub(super) fn shape_3d_ui(ui: &mut Ui, kind: &mut usize, theme: &Theme) -> Outco
     Outcome::Open
 }
 
-/// Create Perspective Ruler: how many vanishing points, and whether it
-/// gets a new layer.
-pub(super) fn perspective_ui(
-    ui: &mut Ui,
-    perspective: &mut PerspectiveDialog,
-    theme: &Theme,
-) -> Outcome {
-    form_grid(ui, "sue-paint-perspective", theme, |form| {
-        form.row(&bare(tr!("type")), |ui| {
-            let options = [
-                (1, tr!("n-1-point-perspective")),
-                (2, tr!("n-2-point-perspective")),
-                (3, tr!("n-3-point-perspective")),
-            ];
-            ui.vertical(|ui| {
-                radios(
-                    ui,
-                    "sue-paint-perspective-type",
-                    &mut perspective.count,
-                    &options,
-                    theme,
-                );
-            });
-        });
-        form.wide(|ui| {
-            let name = tr!("create-new-layer");
-            check(
-                ui,
-                "sue-paint-perspective-layer",
-                &mut perspective.new_layer,
-                &name,
-                "",
-                theme,
-            );
-        });
-    });
-    note(ui, &tr!("strokes-run-toward-vanishing-points-while"), theme);
-    Outcome::Open
-}
-
 /// A step made of a first edit and a second one worked out from the
 /// picture as the first left it, undone and redone as one. The second is
 /// worked out once, on the first apply, and kept, so a redo puts back the
@@ -1026,62 +966,6 @@ impl SuePaint {
     pub(super) fn grid_ok(cx: &mut AppletContext<'_>, picture: EntityId, grid: crate::grid::Grid) {
         if let Some(edit) = grid.apply(&cx.world.arena, picture) {
             Self::apply(cx, edit);
-        }
-    }
-
-    /// Lays the perspective ruler, on a new layer of its own when asked
-    /// (one undo step).
-    pub(super) fn perspective_ok(
-        &mut self,
-        cx: &mut AppletContext<'_>,
-        perspective: PerspectiveDialog,
-    ) {
-        if !perspective.new_layer {
-            self.make_perspective(cx, perspective.count);
-            return;
-        }
-        let Some(picture) = self.picture() else {
-            return;
-        };
-        let arena = &cx.world.arena;
-        let Some(size) = arena
-            .get_by_id(picture)
-            .ok()
-            .and_then(sue_model::picture::size)
-        else {
-            return;
-        };
-        let label = tr!("create-perspective-ruler");
-        let (spawn, layer) = match doc::add_raster_layer(
-            arena,
-            picture,
-            self.layer(),
-            tr!("perspective-ruler-layer"),
-            None,
-        ) {
-            Ok(made) => made,
-            Err(error) => {
-                cx.fail(error);
-                return;
-            }
-        };
-        let ruler = crate::rulers::Perspective::new(perspective.count, size);
-        let edit = Edit::new(label.clone())
-            .then(spawn)
-            .then(crate::rulers::edit_shown(
-                arena,
-                picture,
-                crate::rulers::PERSPECTIVE,
-                Some(ruler.to_text()),
-                &label,
-            ));
-        if Self::apply(cx, edit) {
-            self.pick_ruler(1);
-            if let Some(doc) = self.doc_mut() {
-                doc.layer = Some(layer);
-                doc.ruler_on = true;
-                doc.show_rulers = true;
-            }
         }
     }
 

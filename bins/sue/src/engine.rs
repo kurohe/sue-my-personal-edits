@@ -688,8 +688,12 @@ impl Engine {
         catalog
             .choices
             .insert("audio.output_device".to_owned(), devices);
+        let save_dir = match self.world.rice.get_str("io.save_dir").map(str::trim) {
+            Some(chosen) if !chosen.is_empty() => PathBuf::from(chosen),
+            _ => self.paths.home_dir.clone(),
+        };
         for (name, folder) in [
-            ("home", self.paths.home_dir.clone()),
+            ("home", save_dir),
             ("rice", self.paths.rice_dir()),
             ("paint", self.paths.data_dir.join("paint")),
             ("cache", self.paths.cache_dir.clone()),

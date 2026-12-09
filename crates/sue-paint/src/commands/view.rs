@@ -24,8 +24,8 @@ use crate::studio::SuePaint;
 
 // ----- What the View menu shows on the canvas ------------------------------
 
-/// The picture's switch for snapping to its special rulers (special,
-/// perspective and symmetrical), kept on the picture so it undoes, saves
+/// The picture's switch for snapping to its special rulers (special and
+/// symmetrical), kept on the picture so it undoes, saves
 /// and opens again with it: `off` while they do not snap, absent while
 /// they do. View, Snap to Special Ruler is the view's own switch; a
 /// stroke follows these rulers only while both are on.
@@ -120,10 +120,10 @@ pub(crate) fn special_snaps(arena: &Arena, picture: EntityId) -> bool {
         != Some("off")
 }
 
-/// `true` when `picture` has a special, perspective or symmetrical ruler.
+/// `true` when `picture` has a special or symmetrical ruler.
 fn has_special_ruler(arena: &Arena, picture: EntityId) -> bool {
     let rulers = crate::rulers::Rulers::of(arena, picture);
-    rulers.special.is_some() || rulers.perspective.is_some() || rulers.symmetry.is_some()
+    rulers.special.is_some() || rulers.symmetry.is_some()
 }
 
 /// The layer ids under `parent`, folders opened, bottom first.

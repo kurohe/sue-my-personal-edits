@@ -270,6 +270,10 @@ fn material_favorite(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'
     paint.toggle_material_favorite(cx);
 }
 
+fn material_add(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
+    paint.pick_material(cx);
+}
+
 fn material_delete(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     paint.delete_picked_materials(cx);
 }
@@ -460,6 +464,7 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
         .state(auto_run_state)
         .with(Flags::HIDDEN),
     // Material.
+    c("material.add", "start-add-material", "plus", material_add),
     c("material.paste", "paste-to-canvas", "paste", material_paste)
         .state(material_picked)
         .with(Flags::RECORDABLE),

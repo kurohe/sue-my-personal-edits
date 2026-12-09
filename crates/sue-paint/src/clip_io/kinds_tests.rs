@@ -133,10 +133,6 @@ fn a_rich_picture(arena: &mut Arena) -> EntityId {
     apply(arena, spawn);
     // Rulers on the text layer, shown while it is edited.
     let mut found = Rulers {
-        linear: Some([[5.0, 5.0], [110.0, 60.0]]),
-        perspective: Some(rulers::Perspective {
-            points: vec![[0.0, 45.0], [120.0, 45.0]],
-        }),
         symmetry: Some(([60.0, 45.0], 1.5)),
         ..Rulers::default()
     };
@@ -972,10 +968,6 @@ fn write_kinds_for_the_hands_on_check() {
     let mut arena = Arena::new();
     let picture = base(&mut arena, w, h);
     let found = Rulers {
-        linear: Some([[50.0, 50.0], [550.0, 350.0]]),
-        perspective: Some(rulers::Perspective {
-            points: vec![[0.0, 200.0], [600.0, 200.0]],
-        }),
         symmetry: Some(([300.0, 200.0], std::f32::consts::FRAC_PI_2)),
         ..Rulers::default()
     };

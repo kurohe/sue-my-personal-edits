@@ -172,13 +172,11 @@ sub	frame_border	Frame pen
 sub	frame_border	Frame Border Division
 tool	Ruler	ruler	U
 group	Create ruler
-sub	ruler	Linear Ruler
 sub	ruler	Curve Ruler
 sub	ruler	Figure Ruler
 sub	ruler	Ruler Pen
 sub	ruler	Special Ruler
-sub	ruler	Guide
-sub	ruler	Perspective Ruler
+sub	ruler	Omni Ruler
 sub	ruler	Symmetrical Ruler
 tool	Text	text	T
 group	Text

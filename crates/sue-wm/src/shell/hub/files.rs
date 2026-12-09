@@ -3,12 +3,11 @@
 //! Paint's launcher (rebuild thumbnails, forget missing files, clear
 //! finished transfers).
 
-use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, vec2};
+use egui::Ui;
 
-use super::{HubAct, HubButton, HubRow, WorkShelf};
-use crate::files::{Event, Item, ProjectKey, ProjectsState, Shelf, Spot, Studio, Type};
+use super::{HubAct, HubButton, HubRow, kit};
+use crate::files::{Event, Item, ProjectKey, Spot, Studio, Type};
 use crate::icons::Icon;
-use crate::ui::{Density, Space, TextRole};
 use crate::{AppletRole, ItemState, MenuItem, ShellRequest, ShellView, Theme};
 
 use super::super::{Shell, ShellIo, split};
@@ -33,22 +32,6 @@ pub(super) fn studios<'a>(io: &ShellIo<'_>) -> Vec<Studio<'a>> {
             }
         })
         .collect()
-}
-
-/// The browser's state for a shelf of Your work.
-pub(super) fn state_for(shelf: WorkShelf) -> ProjectsState {
-    let mut state = ProjectsState::default();
-    match shelf {
-        WorkShelf::Recent => {}
-        WorkShelf::Projects => {
-            state.types.insert(Type::Project as u8);
-        }
-        WorkShelf::Unsaved => {
-            state.types.insert(Type::Unsaved as u8);
-        }
-        WorkShelf::Favorites => state.shelf = Shelf::Favorite,
-    }
-    state
 }
 
 /// The work that is gone from disk: every remembered file (not kept work)
@@ -92,91 +75,50 @@ impl Shell {
         }
     }
 
-    /// The Files place, in `pane`. `full` shows popups as sheets.
-    #[allow(clippy::too_many_arguments, reason = "one place of the Hub")]
-    pub(super) fn files_ui(
+    /// Jump back in: the most recent work as one feed in a row of Home. Its
+    /// heading has the upkeep menu; the cards draw straight into the page,
+    /// which scrolls them, so there is no box of fixed height and no scroll
+    /// of their own.
+    #[allow(clippy::too_many_arguments, reason = "one section of Home")]
+    pub(super) fn files_section(
         &mut self,
         ui: &mut Ui,
-        pane: Rect,
+        width: f32,
         io: &mut ShellIo<'_>,
         theme: &Theme,
         view: ShellView,
         full: bool,
         acts: &mut Vec<HubAct>,
     ) {
-        let narrow = pane.width() < super::NARROW;
-        let margin = Self::hub_margin(narrow, theme);
-        let density = Density::of(ui);
-        // The title row: the place's name, and its menu at the right.
-        let row = Rect::from_min_size(
-            pane.min + vec2(margin, margin * if narrow { 1.0 } else { 0.6 }),
-            vec2(pane.width() - margin * 2.0, density.icon_button()),
-        );
-        ui.painter().text(
-            row.left_center(),
-            egui::Align2::LEFT_CENTER,
-            tr!("hub-files"),
-            theme.text_font(TextRole::Display),
-            theme.text,
-        );
-        let mut tools = ui.new_child(
-            UiBuilder::new()
-                .max_rect(row)
-                .layout(Layout::right_to_left(Align::Center)),
-        );
-        let more = crate::ui::icon_button("sue-hub-upkeep", Icon::More, &tr!("hub-upkeep"))
-            .show(&mut tools, theme);
-        self.hub.buttons.push((HubButton::Upkeep, more.rect));
-        self.hub.walk.push(more.clone());
-        let items = upkeep_items();
-        let picked = self.hub.upkeep.dropdown(
+        if let Some(more) = kit::heading(
             ui,
-            more.rect,
-            more.clicked(),
-            &items,
-            &|_| ItemState::on(),
+            width,
+            &tr!("hub-jump-back-in"),
+            Some((&tr!("hub-upkeep"), Icon::More)),
             theme,
-        );
-        if let Some(command) = picked {
-            self.hub_upkeep(&command, io);
+        ) {
+            self.hub.buttons.push((HubButton::Upkeep, more.rect));
+            self.hub.walk.push(more.clone());
+            let items = upkeep_items();
+            let picked = self.hub.upkeep.dropdown(
+                ui,
+                more.rect,
+                more.clicked(),
+                &items,
+                &|_| ItemState::on(),
+                theme,
+            );
+            if let Some(command) = picked {
+                self.hub_upkeep(&command, io);
+            }
         }
-
-        // The browser under it.
-        let body = Rect::from_min_max(
-            egui::pos2(
-                pane.left()
-                    + if narrow {
-                        margin
-                    } else {
-                        margin - theme.space(Space::S5)
-                    },
-                row.bottom() + theme.space(Space::S4),
-            ),
-            egui::pos2(
-                pane.right()
-                    - if narrow {
-                        margin
-                    } else {
-                        margin - theme.space(Space::S5)
-                    },
-                pane.bottom(),
-            ),
-        );
-        let mut body_ui = ui.new_child(
-            UiBuilder::new()
-                .max_rect(body)
-                .layout(Layout::top_down(Align::Min)),
-        );
-        body_ui.set_clip_rect(body.intersect(ui.clip_rect()));
         let studios = studios(io);
-        self.hub.browse.compact = narrow;
         self.hub.browse.hint = Some(tr!("hub-search-files"));
         self.hub.browse.discard_armed = self.discard_armed.take();
         let events = {
             let (_, mut cx) = split(io, theme, view.clone());
-            crate::files::browse(
-                &mut body_ui,
-                body,
+            crate::files::feed(
+                ui,
                 (&mut self.hub.files, &mut self.hub.browse),
                 &mut self.hub.thumbs,
                 &studios,
@@ -185,6 +127,24 @@ impl Shell {
             )
         };
         self.discard_armed = self.hub.browse.discard_armed.take();
+        self.files_done(ui, events, &studios, io, theme, view, full, acts);
+    }
+
+    /// What the Files cards drew and asked for, once they are drawn: their
+    /// spots for the keyboard and the tests, their events, and the details
+    /// popup over the page. `full` shows popups as sheets.
+    #[allow(clippy::too_many_arguments, reason = "one step of the Files cards")]
+    fn files_done(
+        &mut self,
+        ui: &mut Ui,
+        events: Vec<Event>,
+        studios: &[Studio<'_>],
+        io: &mut ShellIo<'_>,
+        theme: &Theme,
+        view: ShellView,
+        full: bool,
+        acts: &mut Vec<HubAct>,
+    ) {
         // The arrow keys walk on from the menu to the cards.
         self.hub.walk.append(&mut self.hub.browse.focus);
         for (spot, rect) in &self.hub.browse.drawn {
@@ -209,7 +169,7 @@ impl Shell {
 
         // What an item is, over the page.
         if let Some((key, mut armed)) = self.hub.details.take() {
-            let all = crate::files::items(io.work, &studios);
+            let all = crate::files::items(io.work, studios);
             if let Some(item) = all.into_iter().find(|item| item.key == key) {
                 let (_, mut cx) = split(io, theme, view.clone());
                 let (outcome, open) = crate::files::project_popup(
@@ -218,7 +178,7 @@ impl Shell {
                     &item,
                     &mut self.hub.thumbs,
                     &mut armed,
-                    &studios,
+                    studios,
                     &mut cx,
                     theme,
                 );
@@ -233,7 +193,6 @@ impl Shell {
                 }
             }
         }
-        let _ = ui.allocate_rect(pane, Sense::hover());
     }
 
     /// Runs an entry of the Files place's menu.

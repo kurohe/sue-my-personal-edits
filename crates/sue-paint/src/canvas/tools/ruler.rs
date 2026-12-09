@@ -1,11 +1,12 @@
-//! The Ruler tool on the canvas: rulers laid by a drag (linear, special,
-//! symmetrical, figure, perspective), the curve ruler clicked point by
+//! The Ruler tool on the canvas: rulers laid by a drag (special,
+//! symmetrical, figure, omni), the curve ruler clicked point by
 //! point, the ruler pen drawn freehand, and ruler handles dragged.
 
 use egui::{Pos2, Rect, pos2};
 use sue_wm::AppletContext;
 
 use super::Press;
+use crate::dialogs::OmniPopup;
 use crate::studio::{Gesture, SuePaint};
 use crate::tools::{SubTool, Tool};
 
@@ -21,6 +22,9 @@ impl SuePaint {
             ..
         } = *press;
         let tool = Tool::Ruler;
+        // Whether this press is the second of a double-click: the horizon of
+        // an omni ruler is taken up by one.
+        let double = self.ruler_click_is_double(pos);
         let Some(doc) = self.docs.get(self.active) else {
             return;
         };
@@ -58,31 +62,12 @@ impl SuePaint {
             let reach = 9.0 / doc.view.zoom.max(0.01);
             let hit = doc
                 .show_rulers
-                .then(|| rulers.handle_at([p.x, p.y], reach, size))
+                .then(|| rulers.handle_at([p.x, p.y], reach))
                 .flatten();
-            match hit {
-                Some(crate::rulers::Handle::Vanishing(index)) if sub.mode == 1 && sub.kind == 1 => {
-                    // Delete vanishing point.
-                    let mut points = rulers
-                        .perspective
-                        .map(|ruler| ruler.points)
-                        .unwrap_or_default();
-                    if index < points.len() {
-                        points.remove(index);
-                    }
-                    let text = (!points.is_empty())
-                        .then(|| crate::rulers::Perspective { points }.to_text());
-                    Self::apply(
-                        cx,
-                        crate::rulers::edit_shown(
-                            &cx.world.arena,
-                            picture,
-                            crate::rulers::PERSPECTIVE,
-                            text,
-                            &tr!("delete-vanishing-point"),
-                        ),
-                    );
-                }
+            let horizon = (double && doc.show_rulers)
+                .then(|| rulers.horizon_at([p.x, p.y], reach))
+                .flatten();
+            match hit.or(horizon) {
                 Some(handle) => {
                     self.gesture = Some(Gesture::RulerHandle {
                         handle,
@@ -122,25 +107,15 @@ impl SuePaint {
         let dragged = length >= 4.0;
         // The sub tool's Step of angle, or Shift's 45 degrees, keeps
         // the line to its steps.
-        let angle =
-            crate::canvas::shape::snapped_angle(dy.atan2(dx), sub.angle_step, self.modifiers.shift)
-                .unwrap_or_else(|| dy.atan2(dx));
+        let step = if sub.mode == 9 && sub.omni_right_angle && !sub.omni_perspective {
+            90.0
+        } else {
+            sub.angle_step
+        };
+        let angle = crate::canvas::shape::snapped_angle(dy.atan2(dx), step, self.modifiers.shift)
+            .unwrap_or_else(|| dy.atan2(dx));
         let end = [from.x + angle.cos() * length, from.y + angle.sin() * length];
-        let mut scale = None;
         let (key, text, label) = match sub.mode {
-            crate::tools::GUIDE_RULER => {
-                if !dragged {
-                    return;
-                }
-                let mut all = Rulers::of(&cx.world.arena, picture);
-                all.guides
-                    .push(rulers::GuideLine::dragged([from.x, from.y], [to.x, to.y]));
-                (
-                    rulers::GUIDES,
-                    all.text(rulers::GUIDES),
-                    tr!("create-guide"),
-                )
-            }
             7 => {
                 if !dragged {
                     return;
@@ -152,27 +127,6 @@ impl SuePaint {
                     rulers::PATHS,
                     all.text(rulers::PATHS),
                     tr!("create-figure-ruler"),
-                )
-            }
-            5 => {
-                if !dragged {
-                    return;
-                }
-                let ruler = Rulers {
-                    linear: Some([[from.x, from.y], end]),
-                    ..Rulers::default()
-                };
-                // Its scale, or none.
-                scale = Some(rulers::edit(
-                    picture,
-                    rulers::LINEAR_SCALE,
-                    (sub.ruler_scale >= 1.0).then(|| sub.ruler_scale.to_string()),
-                    "",
-                ));
-                (
-                    rulers::LINEAR,
-                    ruler.text(rulers::LINEAR),
-                    tr!("create-linear-ruler"),
                 )
             }
             2 => {
@@ -187,30 +141,28 @@ impl SuePaint {
                     tr!("create-special-ruler"),
                 )
             }
-            1 => {
-                // Add vanishing point: two lines along edges that meet in
-                // the distance; where they cross is the point.
+            9 => {
+                // Omni Ruler: a line, then one that crosses it, then more lines to the vanishing point.
                 if !dragged {
                     return;
                 }
-                let line = [[from.x, from.y], end];
-                let Some(first) = self.vanishing_line.take() else {
-                    self.vanishing_line = Some(line);
-                    return;
-                };
-                let Some(point) = rulers::crossing(first, line) else {
-                    cx.notify(tr!("those-lines-run-side-side-so"));
-                    return;
-                };
-                let current = Rulers::of(&cx.world.arena, picture).perspective;
-                let Some(ruler) = rulers::Perspective::with_point(current.as_ref(), point) else {
-                    cx.fail(tr!("perspective-ruler-has-most-three-vanishing"));
-                    return;
+                let current = Rulers::of(&cx.world.arena, picture).omni;
+                let stroke = [[from.x, from.y], end];
+                let omni = if sub.omni_perspective {
+                    match rulers::Omni::with_stroke(current.as_ref(), stroke) {
+                        Ok(omni) => omni,
+                        Err(error) => {
+                            cx.fail(error);
+                            return;
+                        }
+                    }
+                } else {
+                    rulers::Omni::with_free_stroke(current.as_ref(), stroke)
                 };
                 (
-                    rulers::PERSPECTIVE,
-                    Some(ruler.to_text()),
-                    tr!("add-vanishing-point"),
+                    rulers::OMNI,
+                    Some(omni.to_text()),
+                    tr!("create-omni-ruler"),
                 )
             }
             _ => {
@@ -227,23 +179,38 @@ impl SuePaint {
                 )
             }
         };
-        let mut edit = rulers::edit_shown(&cx.world.arena, picture, key, text, &label);
-        if let Some(scale) = scale {
-            edit = edit.then(scale);
-        }
+        let edit = rulers::edit_shown(&cx.world.arena, picture, key, text, &label);
         if self.apply_ruler(cx, edit, sub, &label)
             && let Some(doc) = self.doc_mut()
         {
             doc.show_rulers = true;
-            if matches!(sub.mode, 3 | 5..=8) {
+            if matches!(sub.mode, 6..=9) {
                 doc.snap_ruler = true;
             } else {
                 doc.ruler_on = true;
             }
         }
+        // One omni ruler is present: its settings popup opens under the pointer.
+        if sub.mode == 9 && self.omni_popup.is_none() {
+            self.omni_popup = Some(OmniPopup::default());
+        }
     }
 
-    /// A ruler handle dragged to `pos`.
+    /// `true` when this press is the second of a double-click on the Ruler
+    /// tool: within 400 ms and 6 pixels of the last press.
+    fn ruler_click_is_double(&mut self, pos: Pos2) -> bool {
+        let now = std::time::Instant::now();
+        let double = self.last_ruler_click.is_some_and(|(at, last)| {
+            now.duration_since(at) <= std::time::Duration::from_millis(400)
+                && last.distance(pos) <= 6.0
+        });
+        self.last_ruler_click = if double { None } else { Some((now, pos)) };
+        double
+    }
+
+    /// A ruler handle dragged to `pos`. Each drag works the ruler out from
+    /// what it was before the drag, so a vanishing point that snapped onto
+    /// another comes off it again when it is dragged away.
     pub(super) fn ruler_handle_drag(
         &mut self,
         pos: Pos2,
@@ -251,37 +218,27 @@ impl SuePaint {
         size: [u32; 2],
         cx: &mut AppletContext<'_>,
     ) {
-        let Some(Gesture::RulerHandle { handle, .. }) = self.gesture else {
+        let Some(Gesture::RulerHandle { handle, before }) = &self.gesture else {
             return;
         };
+        let (handle, before) = (*handle, before.clone());
         let Some(doc) = self.docs.get(self.active) else {
             return;
         };
         let p = doc.view.to_picture(viewport, size, pos);
+        // Within 12 screen pixels of another vanishing point, one snaps onto it.
+        let snap = 12.0 / doc.view.zoom.max(0.01);
         let picture = doc.picture;
-        let fix = self
-            .toolbox
-            .subs(Tool::Ruler)
-            .iter()
-            .find(|sub| sub.mode == 1)
-            .is_none_or(|sub| sub.fix_eye_level);
-        let rulers = crate::rulers::Rulers::of(&cx.world.arena, picture).moved(
-            handle,
-            [p.x, p.y],
-            fix,
-            size,
-        );
-        let kept = crate::rulers::kept_text(
-            &cx.world.arena,
-            picture,
-            handle.key(),
-            rulers.text(handle.key()),
-        );
+        let key = handle.key();
+        let base = crate::rulers::Rulers::from_key_text(key, before.as_deref())
+            .shifted(crate::rulers::link_shift(&cx.world.arena, picture));
+        let moved = base.moved(handle, [p.x, p.y], snap);
+        let kept = crate::rulers::kept_text(&cx.world.arena, picture, key, moved.text(key));
         if let Some(text) = kept
             && let Ok(entity) = cx.world.arena.get_by_id_mut(picture)
         {
             // Shown as it moves; one undo step when it is let go.
-            entity.properties_mut().set(handle.key(), text);
+            entity.properties_mut().set(key, text);
         }
     }
 

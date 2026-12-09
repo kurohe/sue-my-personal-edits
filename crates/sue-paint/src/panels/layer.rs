@@ -631,10 +631,7 @@ impl SuePaint {
         let mut chosen = None;
         let mut show = false;
         let mut link: Option<&str> = None;
-        let linked = [
-            crate::rulers::layer_linked(&cx.world.arena, picture),
-            crate::rulers::guides_linked(&cx.world.arena, picture),
-        ];
+        let linked = crate::rulers::layer_linked(&cx.world.arena, picture);
         let now = crate::rulers::ShowRange::of(&cx.world.arena, picture);
         let showing = self.doc().is_some_and(|doc| doc.show_rulers);
         sue_wm::ui::popover(
@@ -667,19 +664,15 @@ impl SuePaint {
                     }
                 }
                 sue_wm::ui::divider(ui, theme);
-                for (command, on) in [
-                    ("layer.ruler.link_guide", linked[1]),
-                    ("layer.ruler.link_layer", linked[0]),
-                ] {
-                    let label = crate::commands::registry()
-                        .label(command)
-                        .unwrap_or_default();
-                    if sue_wm::ui::checkbox(("sue-paint-ruler-link", command), &label, on)
-                        .show(ui, theme)
-                        .clicked()
-                    {
-                        link = Some(command);
-                    }
+                let command = "layer.ruler.link_layer";
+                let label = crate::commands::registry()
+                    .label(command)
+                    .unwrap_or_default();
+                if sue_wm::ui::checkbox(("sue-paint-ruler-link", command), &label, linked)
+                    .show(ui, theme)
+                    .clicked()
+                {
+                    link = Some(command);
                 }
             },
         );

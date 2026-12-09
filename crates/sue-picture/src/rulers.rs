@@ -1,102 +1,41 @@
-//! Rulers, as in Clip Studio Paint: the linear ruler, special rulers
-//! (parallel lines, radial lines, concentric circles), the perspective
-//! ruler with one to three vanishing points, and the symmetrical ruler.
+//! Rulers, as in Clip Studio Paint: special rulers
+//! (parallel lines, radial lines, concentric circles), the symmetrical
+//! ruler, and the omni ruler (a line that becomes a horizon with lines to
+//! vanishing points).
 //! Each is kept on the picture as text, so it undoes, saves and opens
 //! again with it.
 //!
 //! A stroke follows them while snapping is on (Snap to Ruler for the
-//! linear ruler, Snap to Special Ruler for the rest): once the pen has
-//! moved a little, the guide through where it began that runs most like
-//! the pen is chosen, and every point after is put on it.
+//! curve, figure and pen rulers, Snap to Special Ruler for the special
+//! ones): once the pen has moved a little, the guide through where it
+//! began that runs most like the pen is chosen, and every point after is
+//! put on it.
 
 use sue_core::txn::SetProperty;
 use sue_core::{Arena, EntityId, Value};
 
 use crate::doc::Edit;
 
-/// The linear ruler: its two ends, `x0,y0,x1,y1` in picture pixels.
-pub const LINEAR: &str = "ruler.linear";
+mod omni;
+pub use omni::{Omni, Stage as OmniStage};
+
 /// The special ruler ([`Special::to_text`]).
 pub const SPECIAL: &str = "ruler.special";
-/// The perspective ruler's vanishing points, `x,y;x,y;x,y`.
-pub const PERSPECTIVE: &str = "ruler.perspective";
 /// The symmetrical ruler: its center and angle (radians), `x,y,angle`.
 pub const SYMMETRY: &str = "ruler.symmetry";
 /// Curve, figure and pen rulers: paths joined by `|`, each `o:` (open) or
 /// `c:` (closed) and its points `x,y x,y ...`.
 pub const PATHS: &str = "ruler.paths";
+/// The omni ruler: its lines, horizon and lock ([`Omni::to_text`]).
+pub const OMNI: &str = "ruler.omni";
 /// Every ruler a picture keeps.
-pub const ALL: [&str; 5] = [LINEAR, SPECIAL, PERSPECTIVE, SYMMETRY, PATHS];
-/// Guides: straight lines right across the picture, level (`h:y`) or
-/// upright (`v:x`), apart by spaces. Clip Studio Paint's Guide.
-pub const GUIDES: &str = "ruler.guides";
-/// The linear ruler's scale: unit marks this many picture pixels apart
-/// along it (a number as text; none, no marks).
-pub const LINEAR_SCALE: &str = "ruler.linear_scale";
-/// What a picture keeps beside [`ALL`]: guides and the linear ruler's
-/// scale (not written to `.clip` files).
-pub const MORE: [&str; 2] = [GUIDES, LINEAR_SCALE];
+pub const ALL: [&str; 4] = [SPECIAL, SYMMETRY, PATHS, OMNI];
 /// The rulers move with the layer they belong to (`Bool`; Link Ruler to
 /// Layer).
 pub const LINK_LAYER: &str = "ruler.link_layer";
 /// Where the rulers' layer was when they were linked to it, `x,y`: they
 /// show moved by how far it has moved since.
 pub const ANCHOR: &str = "ruler.anchor";
-/// Guides show and guide strokes only where the rulers do (`Bool`; Link
-/// guide to ruler); off, they show on every layer.
-pub const LINK_GUIDE: &str = "ruler.link_guide";
-
-/// A guide: a straight line right across the picture.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GuideLine {
-    /// Upright, at `at` across; else level, at `at` down.
-    pub upright: bool,
-    /// Where it is, in picture pixels.
-    pub at: f32,
-}
-
-impl GuideLine {
-    fn text(self) -> String {
-        format!("{}:{}", if self.upright { "v" } else { "h" }, self.at)
-    }
-
-    fn from_text(text: &str) -> Option<Self> {
-        let (kind, at) = text.split_once(':')?;
-        let at = at.trim().parse().ok()?;
-        match kind {
-            "v" => Some(Self { upright: true, at }),
-            "h" => Some(Self { upright: false, at }),
-            _ => None,
-        }
-    }
-
-    /// The guide a drag from `from` to `to` lays: through where it began,
-    /// level when it runs more across than down, else upright.
-    #[must_use]
-    pub fn dragged(from: [f32; 2], to: [f32; 2]) -> Self {
-        let upright = (to[1] - from[1]).abs() > (to[0] - from[0]).abs();
-        Self {
-            upright,
-            at: if upright { from[0] } else { from[1] },
-        }
-    }
-
-    /// The guide as a line to follow.
-    #[must_use]
-    pub fn line(self) -> Guide {
-        if self.upright {
-            Guide::Line {
-                origin: [self.at, 0.0],
-                direction: [0.0, 1.0],
-            }
-        } else {
-            Guide::Line {
-                origin: [0.0, self.at],
-                direction: [1.0, 0.0],
-            }
-        }
-    }
-}
 
 /// A ruler along a path: a curve ruler, a figure ruler or one drawn with
 /// the ruler pen (picture pixels).
@@ -330,95 +269,6 @@ impl Special {
     }
 }
 
-/// The perspective ruler: one to three vanishing points (picture pixels).
-/// With one, lines also run level and upright; with two, upright.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Perspective {
-    /// Its vanishing points; the first two lie on the eye level.
-    pub points: Vec<[f32; 2]>,
-}
-
-impl Perspective {
-    /// The ruler Create Perspective Ruler lays for `count` points on a
-    /// `width` by `height` canvas, as Clip Studio Paint does: the eye level
-    /// across the middle, one point in the middle or two on the left and
-    /// right edges, and a third far below.
-    #[must_use]
-    pub fn new(count: u32, [width, height]: [u32; 2]) -> Self {
-        let (w, h) = (width as f32, height as f32);
-        let eye = h / 2.0;
-        let points = match count {
-            0 | 1 => vec![[w / 2.0, eye]],
-            2 => vec![[0.0, eye], [w, eye]],
-            _ => vec![[0.0, eye], [w, eye], [w / 2.0, eye + h * 2.5]],
-        };
-        Self { points }
-    }
-
-    /// The ruler as text, for the picture.
-    #[must_use]
-    pub fn to_text(&self) -> String {
-        self.points
-            .iter()
-            .map(|[x, y]| format!("{x},{y}"))
-            .collect::<Vec<_>>()
-            .join(";")
-    }
-
-    /// A ruler read back from [`Self::to_text`].
-    #[must_use]
-    pub fn from_text(text: &str) -> Option<Self> {
-        let points: Vec<[f32; 2]> = text
-            .split(';')
-            .map(|point| match numbers(point).as_slice() {
-                &[x, y] => Some([x, y]),
-                _ => None,
-            })
-            .collect::<Option<_>>()?;
-        (1..=3).contains(&points.len()).then_some(Self { points })
-    }
-
-    /// The eye level: a point on it and its direction.
-    #[must_use]
-    pub fn eye_level(&self) -> ([f32; 2], [f32; 2]) {
-        let first = self.points[0];
-        let direction = self
-            .points
-            .get(1)
-            .and_then(|second| unit([second[0] - first[0], second[1] - first[1]]))
-            .unwrap_or([1.0, 0.0]);
-        (first, direction)
-    }
-
-    /// The directions a line through `at` can run.
-    #[must_use]
-    pub fn directions(&self, at: [f32; 2]) -> Vec<[f32; 2]> {
-        let mut out: Vec<[f32; 2]> = self
-            .points
-            .iter()
-            .filter_map(|point| unit([point[0] - at[0], point[1] - at[1]]))
-            .collect();
-        let (_, level) = self.eye_level();
-        let upright = [-level[1], level[0]];
-        match self.points.len() {
-            1 => out.extend([level, upright]),
-            2 => out.push(upright),
-            _ => {}
-        }
-        out
-    }
-
-    /// The same with another vanishing point, or `None` when it has three.
-    #[must_use]
-    pub fn with_point(this: Option<&Self>, point: [f32; 2]) -> Option<Self> {
-        let mut points = this.map(|this| this.points.clone()).unwrap_or_default();
-        (points.len() < 3).then(|| {
-            points.push(point);
-            Self { points }
-        })
-    }
-}
-
 /// Where two lines, each through two points, cross; `None` when they run
 /// parallel (Add vanishing point).
 #[must_use]
@@ -487,20 +337,14 @@ impl Guide {
 /// A picture's rulers.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rulers {
-    /// The linear ruler's ends.
-    pub linear: Option<[[f32; 2]; 2]>,
     /// The special ruler.
     pub special: Option<Special>,
-    /// The perspective ruler.
-    pub perspective: Option<Perspective>,
     /// The symmetrical ruler's center and angle.
     pub symmetry: Option<([f32; 2], f32)>,
     /// Curve, figure and pen rulers.
     pub paths: Vec<Path>,
-    /// Guides.
-    pub guides: Vec<GuideLine>,
-    /// The linear ruler's unit marks, this many pixels apart.
-    pub linear_scale: Option<f32>,
+    /// The omni ruler.
+    pub omni: Option<Omni>,
 }
 
 impl Rulers {
@@ -527,33 +371,20 @@ impl Rulers {
     }
 
     /// The rulers `seen` while `editing` is the layer edited: none where
-    /// their showing area leaves it out, but for guides not linked to
-    /// the rulers (Link guide to ruler off), which show everywhere.
+    /// their showing area leaves it out.
     #[must_use]
     pub fn seen(arena: &Arena, picture: EntityId, editing: Option<EntityId>) -> Self {
-        let all = Self::of(arena, picture);
         if shown(arena, picture, editing) {
-            return all;
-        }
-        if guides_linked(arena, picture) {
-            Self::default()
+            Self::of(arena, picture)
         } else {
-            Self {
-                guides: all.guides,
-                ..Self::default()
-            }
+            Self::default()
         }
     }
 
     /// The rulers that `text` gives for each key.
     fn read<'t>(text: impl Fn(&str) -> Option<&'t str>) -> Self {
         Self {
-            linear: text(LINEAR).and_then(|text| match numbers(text).as_slice() {
-                &[x0, y0, x1, y1] => Some([[x0, y0], [x1, y1]]),
-                _ => None,
-            }),
             special: text(SPECIAL).and_then(Special::from_text),
-            perspective: text(PERSPECTIVE).and_then(Perspective::from_text),
             symmetry: text(SYMMETRY).and_then(|text| match numbers(text).as_slice() {
                 &[x, y, angle] => Some(([x, y], angle)),
                 _ => None,
@@ -561,17 +392,15 @@ impl Rulers {
             paths: text(PATHS)
                 .map(|text| text.split('|').filter_map(Path::from_text).collect())
                 .unwrap_or_default(),
-            guides: text(GUIDES)
-                .map(|text| {
-                    text.split_whitespace()
-                        .filter_map(GuideLine::from_text)
-                        .collect()
-                })
-                .unwrap_or_default(),
-            linear_scale: text(LINEAR_SCALE)
-                .and_then(|text| text.trim().parse::<f32>().ok())
-                .filter(|step| *step >= 1.0),
+            omni: text(OMNI).and_then(Omni::from_text),
         }
+    }
+
+    /// The rulers that hold only `text` under `key` (a ruler's text as it
+    /// was before a drag).
+    #[must_use]
+    pub fn from_key_text(key: &str, text: Option<&str>) -> Self {
+        Self::read(|wanted| if wanted == key { text } else { None })
     }
 
     /// `true` when there is no ruler.
@@ -585,11 +414,7 @@ impl Rulers {
     pub fn shifted(&self, by: [f32; 2]) -> Self {
         let move_point = |[x, y]: [f32; 2]| [x + by[0], y + by[1]];
         Self {
-            linear: self.linear.map(|ends| ends.map(move_point)),
             special: self.special.map(|special| special.shifted(by)),
-            perspective: self.perspective.as_ref().map(|perspective| Perspective {
-                points: perspective.points.iter().copied().map(move_point).collect(),
-            }),
             symmetry: self
                 .symmetry
                 .map(|(center, angle)| (move_point(center), angle)),
@@ -601,43 +426,28 @@ impl Rulers {
                     closed: path.closed,
                 })
                 .collect(),
-            guides: self
-                .guides
-                .iter()
-                .map(|guide| GuideLine {
-                    at: guide.at + if guide.upright { by[0] } else { by[1] },
-                    ..*guide
-                })
-                .collect(),
-            linear_scale: self.linear_scale,
+            omni: self.omni.as_ref().map(|omni| omni.shifted(by)),
         }
-    }
-
-    /// The point a perspective ruler's eye level is moved by, the one on it
-    /// nearest the middle of a `size` canvas (for two or three points).
-    #[must_use]
-    pub fn eye_handle(&self, size: [u32; 2]) -> Option<[f32; 2]> {
-        let perspective = self.perspective.as_ref().filter(|p| p.points.len() >= 2)?;
-        let middle = [size[0] as f32 / 2.0, size[1] as f32 / 2.0];
-        let (origin, direction) = perspective.eye_level();
-        Some(Guide::Line { origin, direction }.project(middle))
     }
 
     /// The handle of a ruler within `reach` of `p`, nearest first.
     #[must_use]
-    pub fn handle_at(&self, p: [f32; 2], reach: f32, size: [u32; 2]) -> Option<Handle> {
+    pub fn handle_at(&self, p: [f32; 2], reach: f32) -> Option<Handle> {
         let mut handles: Vec<(Handle, [f32; 2])> = Vec::new();
-        if let Some(perspective) = &self.perspective {
-            for (index, point) in perspective.points.iter().enumerate() {
-                handles.push((Handle::Vanishing(index), *point));
+        if let Some(omni) = &self.omni {
+            for (i, j, at) in omni.intersections() {
+                handles.push((Handle::OmniDot(i, j), at));
             }
-        }
-        if let Some(at) = self.eye_handle(size) {
-            handles.push((Handle::EyeLevel, at));
-        }
-        if let Some(ends) = self.linear {
-            handles.push((Handle::LinearEnd(0), ends[0]));
-            handles.push((Handle::LinearEnd(1), ends[1]));
+            if omni.horizon.is_some() {
+                for (index, line) in omni.lines.iter().enumerate() {
+                    handles.push((Handle::OmniHorizon(index), line[0]));
+                }
+            } else {
+                for (line, ends) in omni.lines.iter().enumerate() {
+                    handles.push((Handle::OmniEnd(line, 0), ends[0]));
+                    handles.push((Handle::OmniEnd(line, 1), ends[1]));
+                }
+            }
         }
         handles
             .into_iter()
@@ -647,42 +457,31 @@ impl Rulers {
             .map(|(handle, _)| handle)
     }
 
-    /// The rulers with `handle` dragged to `to`. With `fix_eye_level` the
-    /// first two vanishing points slide along the eye level only.
+    /// The omni ruler's horizon when `p` is within `reach` of it: the
+    /// handle a double-click takes up, to be dragged up or down.
     #[must_use]
-    pub fn moved(&self, handle: Handle, to: [f32; 2], fix_eye_level: bool, size: [u32; 2]) -> Self {
+    pub fn horizon_at(&self, p: [f32; 2], reach: f32) -> Option<Handle> {
+        let height = self.omni.as_ref()?.horizon?;
+        ((p[1] - height).abs() <= reach).then_some(Handle::Horizon)
+    }
+
+    /// The rulers with `handle` dragged to `to`. An omni ruler's vanishing
+    /// point snaps onto another within `snap` (picture pixels).
+    #[must_use]
+    pub fn moved(&self, handle: Handle, to: [f32; 2], snap: f32) -> Self {
         let mut out = self.clone();
         match handle {
-            Handle::Vanishing(index) => {
-                if let Some(perspective) = out.perspective.as_mut() {
-                    let (origin, direction) = perspective.eye_level();
-                    let on_level = fix_eye_level && index < 2 && perspective.points.len() >= 2;
-                    if let Some(point) = perspective.points.get_mut(index) {
-                        *point = if on_level {
-                            Guide::Line { origin, direction }.project(to)
-                        } else {
-                            to
-                        };
-                    }
-                }
+            Handle::OmniDot(i, j) => {
+                out.omni = out.omni.as_ref().map(|omni| omni.dot_moved(i, j, to));
             }
-            Handle::EyeLevel => {
-                if let (Some(from), Some(perspective)) =
-                    (self.eye_handle(size), out.perspective.as_mut())
-                {
-                    let (_, direction) = perspective.eye_level();
-                    let normal = [-direction[1], direction[0]];
-                    let by = (to[0] - from[0]) * normal[0] + (to[1] - from[1]) * normal[1];
-                    for point in perspective.points.iter_mut().take(2) {
-                        point[0] += normal[0] * by;
-                        point[1] += normal[1] * by;
-                    }
-                }
+            Handle::OmniEnd(line, end) => {
+                out.omni = out.omni.as_ref().map(|omni| omni.end_moved(line, end, to));
             }
-            Handle::LinearEnd(index) => {
-                if let Some(ends) = out.linear.as_mut() {
-                    ends[index.min(1)] = to;
-                }
+            Handle::OmniHorizon(index) => {
+                out.omni = out.omni.as_ref().map(|omni| omni.vanishing_moved(index, to[0], snap));
+            }
+            Handle::Horizon => {
+                out.omni = out.omni.as_ref().map(|omni| omni.horizon_dragged(to[1]));
             }
         }
         out
@@ -692,11 +491,7 @@ impl Rulers {
     #[must_use]
     pub fn text(&self, key: &str) -> Option<String> {
         match key {
-            LINEAR => self
-                .linear
-                .map(|[[x0, y0], [x1, y1]]| format!("{x0},{y0},{x1},{y1}")),
             SPECIAL => self.special.map(|special| special.to_text()),
-            PERSPECTIVE => self.perspective.as_ref().map(Perspective::to_text),
             SYMMETRY => self
                 .symmetry
                 .map(|([x, y], angle)| format!("{x},{y},{angle}")),
@@ -707,14 +502,7 @@ impl Rulers {
                     .collect::<Vec<_>>()
                     .join("|")
             }),
-            GUIDES => (!self.guides.is_empty()).then(|| {
-                self.guides
-                    .iter()
-                    .map(|guide| guide.text())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            }),
-            LINEAR_SCALE => self.linear_scale.map(|step| step.to_string()),
+            OMNI => self.omni.as_ref().map(Omni::to_text),
             _ => None,
         }
     }
@@ -757,13 +545,6 @@ pub fn link_shift(arena: &Arena, picture: EntityId) -> [f32; 2] {
 #[must_use]
 pub fn layer_linked(arena: &Arena, picture: EntityId) -> bool {
     flag(arena, picture, LINK_LAYER)
-}
-
-/// `true` while `picture`'s guides show only where its rulers do (Link
-/// guide to ruler).
-#[must_use]
-pub fn guides_linked(arena: &Arena, picture: EntityId) -> bool {
-    flag(arena, picture, LINK_GUIDE)
 }
 
 fn flag(arena: &Arena, picture: EntityId, key: &str) -> bool {
@@ -846,7 +627,7 @@ pub fn link_layer_edit(
     let shown = Rulers::of(arena, picture);
     let mut out = Edit::new(label);
     if link_shift(arena, picture) != [0.0, 0.0] {
-        for key in ALL.into_iter().chain(MORE) {
+        for key in ALL {
             if let Some(text) = shown.text(key) {
                 out = out.then(SetProperty::new(picture, key, text));
             }
@@ -858,26 +639,17 @@ pub fn link_layer_edit(
     )
 }
 
-/// The edit that links `picture`'s guides to its rulers' showing area
-/// (`on`) or shows them everywhere, named `label`.
-#[must_use]
-pub fn link_guide_edit(picture: EntityId, on: bool, label: &str) -> Edit {
-    Edit::new(label).then(if on {
-        SetProperty::new(picture, LINK_GUIDE, true)
-    } else {
-        SetProperty::remove(picture, LINK_GUIDE)
-    })
-}
-
 /// A part of a ruler that can be dragged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Handle {
-    /// A perspective ruler's vanishing point.
-    Vanishing(usize),
-    /// A perspective ruler's eye level.
-    EyeLevel,
-    /// One end of the linear ruler.
-    LinearEnd(usize),
+    /// Where two of an omni ruler's lines cross, by the two lines.
+    OmniDot(usize, usize),
+    /// One end of an omni ruler's line: the line, then the end.
+    OmniEnd(usize, usize),
+    /// A vanishing point: one of an omni ruler's lines' handles on its horizon.
+    OmniHorizon(usize),
+    /// The omni ruler's horizon itself, dragged up or down.
+    Horizon,
 }
 
 impl Handle {
@@ -885,8 +657,7 @@ impl Handle {
     #[must_use]
     pub const fn key(self) -> &'static str {
         match self {
-            Self::Vanishing(_) | Self::EyeLevel => PERSPECTIVE,
-            Self::LinearEnd(_) => LINEAR,
+            Self::OmniDot(..) | Self::OmniEnd(..) | Self::OmniHorizon(_) | Self::Horizon => OMNI,
         }
     }
 }
@@ -1045,9 +816,10 @@ impl Snap {
         }
     }
 
-    /// A stroke beginning at `start` following `rulers`: the linear ruler
-    /// with `ruler` on when it starts within `reach` of it, the others with
-    /// `special` on. `None` when there is nothing to follow.
+    /// A stroke beginning at `start` following `rulers`: the curve, figure
+    /// and pen rulers with `ruler` on when it starts within `reach` of one,
+    /// the special ones with `special` on. `None` when there is nothing to
+    /// follow.
     #[must_use]
     pub fn begin(
         rulers: &Rulers,
@@ -1056,31 +828,6 @@ impl Snap {
         special: bool,
         reach: f32,
     ) -> Option<Self> {
-        if ruler
-            && let Some([a, b]) = rulers.linear
-            && let Some(direction) = unit([b[0] - a[0], b[1] - a[1]])
-        {
-            let line = Guide::Line {
-                origin: a,
-                direction,
-            };
-            if distance(line.project(start), start) <= reach {
-                return Some(Self::On(line));
-            }
-        }
-        if ruler {
-            // A guide the stroke starts on.
-            let near = rulers
-                .guides
-                .iter()
-                .map(|guide| guide.line())
-                .map(|line| (distance(line.project(start), start), line))
-                .filter(|(away, _)| *away <= reach)
-                .min_by(|a, b| a.0.total_cmp(&b.0));
-            if let Some((_, line)) = near {
-                return Some(Self::On(line));
-            }
-        }
         if ruler {
             // The nearest curve, figure or pen ruler the stroke starts on.
             let near = rulers
@@ -1096,15 +843,7 @@ impl Snap {
         if !special {
             return None;
         }
-        let mut guides: Vec<Guide> = rulers
-            .perspective
-            .iter()
-            .flat_map(|perspective| perspective.directions(start))
-            .map(|direction| Guide::Line {
-                origin: start,
-                direction,
-            })
-            .collect();
+        let mut guides: Vec<Guide> = Vec::new();
         match rulers.special {
             Some(Special::Parallel(angle)) => guides.push(Guide::Line {
                 origin: start,
@@ -1203,20 +942,8 @@ mod tests {
         ] {
             assert_eq!(Special::from_text(&special.to_text()), Some(special));
         }
-        let three = Perspective::new(3, [400, 300]);
-        assert_eq!(
-            three.points,
-            vec![[0.0, 150.0], [400.0, 150.0], [200.0, 900.0]]
-        );
-        assert_eq!(Perspective::from_text(&three.to_text()), Some(three));
-        assert_eq!(Perspective::from_text(""), None);
-        assert_eq!(
-            Perspective::from_text("1,2;3,4;5,6;7,8"),
-            None,
-            "at most three"
-        );
         let rulers = Rulers {
-            linear: Some([[1.0, 2.0], [3.0, 4.0]]),
+            special: Some(Special::Radial([10.0, -4.5])),
             symmetry: Some(([5.0, 6.0], 1.5)),
             ..Rulers::default()
         };
@@ -1231,43 +958,15 @@ mod tests {
             }
         }
         assert_eq!(Rulers::of(&arena, id), rulers);
-        let mut gone = edit(id, LINEAR, None, "Delete Ruler");
+        let mut gone = edit(id, SYMMETRY, None, "Delete Ruler");
         sue_core::ReversibleTransaction::apply(&mut gone, &mut arena).unwrap();
-        assert_eq!(Rulers::of(&arena, id).linear, None);
+        assert_eq!(Rulers::of(&arena, id).symmetry, None);
         sue_core::ReversibleTransaction::revert(&mut gone, &mut arena).unwrap();
         assert_eq!(Rulers::of(&arena, id), rulers, "and back on undo");
     }
 
     #[test]
-    fn strokes_follow_the_vanishing_point_they_run_toward() {
-        let rulers = Rulers {
-            perspective: Some(Perspective::new(2, [400, 300])),
-            ..Rulers::default()
-        };
-        let start = [200.0, 50.0];
-        // Heading down and right: toward the right vanishing point.
-        let mut snap = Snap::begin(&rulers, start, true, true, 10.0).unwrap();
-        assert!(!snap.chosen());
-        assert_eq!(snap.follow([201.0, 50.5], 4.0), None, "still choosing");
-        let on = snap.follow([240.0, 62.0], 4.0).unwrap();
-        assert!(snap.chosen());
-        let toward = Guide::Line {
-            origin: start,
-            direction: unit([200.0, 100.0]).unwrap(),
-        };
-        assert!(near(on, toward.project([240.0, 62.0])));
-        let far = snap.follow([380.0, 145.0], 4.0).unwrap();
-        assert!(near(toward.project(far), far), "every point after is on it");
-        // Heading straight down: the upright of two-point perspective.
-        let mut down = Snap::begin(&rulers, start, true, true, 10.0).unwrap();
-        let below = down.follow([203.0, 120.0], 4.0).unwrap();
-        assert!(near(below, [200.0, 120.0]));
-        // Without Snap to Special Ruler there is nothing to follow.
-        assert_eq!(Snap::begin(&rulers, start, true, false, 10.0), None);
-    }
-
-    #[test]
-    fn special_and_linear_rulers_hold_strokes_on_them() {
+    fn special_rulers_hold_strokes_on_them() {
         let circle = Rulers {
             special: Some(Special::Concentric([0.0, 0.0])),
             ..Rulers::default()
@@ -1281,22 +980,6 @@ mod tests {
         };
         let mut snap = Snap::begin(&radial, [10.0, 10.0], true, true, 5.0).unwrap();
         assert!(near(snap.follow([20.0, 22.0], 2.0).unwrap(), [21.0, 21.0]));
-        let linear = Rulers {
-            linear: Some([[0.0, 0.0], [100.0, 0.0]]),
-            ..Rulers::default()
-        };
-        let mut snap = Snap::begin(&linear, [30.0, 6.0], true, true, 8.0).unwrap();
-        assert!(
-            near(snap.project([30.0, 6.0]), [30.0, 0.0]),
-            "onto the ruler at once"
-        );
-        assert!(near(snap.follow([70.0, 9.0], 2.0).unwrap(), [70.0, 0.0]));
-        assert_eq!(
-            Snap::begin(&linear, [30.0, 40.0], true, true, 8.0),
-            None,
-            "too far from it"
-        );
-        assert_eq!(Snap::begin(&linear, [30.0, 6.0], false, true, 8.0), None);
     }
 
     #[test]
@@ -1333,46 +1016,35 @@ mod tests {
     }
 
     #[test]
-    fn vanishing_points_come_from_two_lines_and_move_by_their_handles() {
+    fn vanishing_points_come_from_two_lines() {
         let point = crossing([[0.0, 0.0], [10.0, 5.0]], [[0.0, 20.0], [10.0, 15.0]]).unwrap();
         assert!(near(point, [20.0, 10.0]));
         assert_eq!(
             crossing([[0.0, 0.0], [10.0, 0.0]], [[0.0, 5.0], [10.0, 5.0]]),
             None
         );
-        let one = Perspective::with_point(None, point).unwrap();
-        let two = Perspective::with_point(Some(&one), [-50.0, 10.0]).unwrap();
-        let three = Perspective::with_point(Some(&two), [0.0, 500.0]).unwrap();
-        assert_eq!(Perspective::with_point(Some(&three), [1.0, 1.0]), None);
+    }
+
+    #[test]
+    fn an_omni_ruler_takes_its_vanishing_points_and_horizon_by_their_handles() {
+        let line = Omni::with_stroke(None, [[0.0, 100.0], [100.0, 0.0]]).unwrap();
+        let omni = Omni::with_stroke(Some(&line), [[50.0, -50.0], [50.0, 50.0]]).unwrap();
         let rulers = Rulers {
-            perspective: Some(Perspective::new(2, [400, 300])),
+            omni: Some(omni),
             ..Rulers::default()
         };
-        let size = [400, 300];
-        assert_eq!(
-            rulers.handle_at([398.0, 151.0], 6.0, size),
-            Some(Handle::Vanishing(1))
-        );
-        assert_eq!(
-            rulers.handle_at([200.0, 152.0], 6.0, size),
-            Some(Handle::EyeLevel)
-        );
-        assert_eq!(rulers.handle_at([200.0, 40.0], 6.0, size), None);
-        // A fixed eye level: the point slides along it.
-        let slid = rulers.moved(Handle::Vanishing(1), [450.0, 100.0], true, size);
-        assert_eq!(slid.perspective.unwrap().points[1], [450.0, 150.0]);
-        let free = rulers.moved(Handle::Vanishing(1), [450.0, 100.0], false, size);
-        assert_eq!(free.perspective.unwrap().points[1], [450.0, 100.0]);
-        // The eye level carries both points with it.
-        let raised = rulers.moved(Handle::EyeLevel, [200.0, 90.0], true, size);
-        assert!(
-            raised
-                .perspective
-                .unwrap()
-                .points
-                .iter()
-                .all(|point| (point[1] - 90.0).abs() < 1e-3)
-        );
+        // The vanishing points are the handles on the horizon; the
+        // intersection where the lines cross can be dragged too.
+        assert_eq!(rulers.handle_at([150.0, -50.0], 6.0), Some(Handle::OmniHorizon(0)));
+        assert_eq!(rulers.handle_at([50.0, 50.0], 6.0), Some(Handle::OmniDot(0, 1)));
+        assert_eq!(rulers.horizon_at([300.0, -48.0], 6.0), Some(Handle::Horizon));
+        assert_eq!(rulers.horizon_at([300.0, 0.0], 6.0), None);
+        let raised = rulers.moved(Handle::Horizon, [300.0, 10.0], 0.0);
+        let raised = raised.omni.as_ref().unwrap();
+        assert_eq!(raised.horizon, Some(10.0));
+        assert!(near(raised.intersections()[0].2, [50.0, 50.0]));
+        let merged = rulers.moved(Handle::OmniHorizon(0), [52.0, 0.0], 5.0);
+        assert!(near(merged.omni.as_ref().unwrap().lines[0][0], [50.0, -50.0]));
     }
 
     #[test]
@@ -1433,44 +1105,8 @@ mod tests {
     }
 
     #[test]
-    fn guides_read_back_and_linked_rulers_move_with_their_layer() {
+    fn linked_rulers_move_with_their_layer() {
         use sue_core::{ReversibleTransaction, UndoStack};
-        // Guides and the scale round-trip through their text.
-        let rulers = Rulers {
-            guides: vec![
-                GuideLine {
-                    upright: false,
-                    at: 12.5,
-                },
-                GuideLine {
-                    upright: true,
-                    at: 40.0,
-                },
-            ],
-            linear: Some([[0.0, 0.0], [10.0, 0.0]]),
-            linear_scale: Some(8.0),
-            ..Rulers::default()
-        };
-        let text = |key: &str| rulers.text(key);
-        let (guides, scale) = (text(GUIDES).unwrap(), text(LINEAR_SCALE).unwrap());
-        let back = Rulers::read(|key| match key {
-            GUIDES => Some(guides.as_str()),
-            LINEAR_SCALE => Some(scale.as_str()),
-            LINEAR => Some("0,0,10,0"),
-            _ => None,
-        });
-        assert_eq!(back, rulers);
-        assert_eq!(
-            GuideLine::dragged([5.0, 9.0], [50.0, 12.0]),
-            GuideLine {
-                upright: false,
-                at: 9.0
-            }
-        );
-        // A stroke started on a guide follows it.
-        let mut snap = Snap::begin(&rulers, [30.0, 13.5], true, false, 4.0).unwrap();
-        assert!(near(snap.follow([60.0, 30.0], 0.0).unwrap(), [60.0, 12.5]));
-        // Linked to its layer, the ruler shows moved with it.
         let mut arena = Arena::new();
         let (mut make, picture) = crate::doc::create(&crate::doc::NewPicture {
             name: "Rulers".to_owned(),
@@ -1484,8 +1120,15 @@ mod tests {
         make.apply(&mut arena).unwrap();
         let layer = crate::doc::layers(&arena, picture).last().unwrap().id;
         let mut stack = UndoStack::new();
+        let ruler = Rulers {
+            symmetry: Some(([0.0, 0.0], 0.0)),
+            ..Rulers::default()
+        };
         stack
-            .apply(&mut arena, edit(picture, LINEAR, text(LINEAR), "Ruler"))
+            .apply(
+                &mut arena,
+                edit(picture, SYMMETRY, ruler.text(SYMMETRY), "Ruler"),
+            )
             .unwrap();
         let link = link_layer_edit(&arena, picture, true, Some(layer), "Link").unwrap();
         stack.apply(&mut arena, link).unwrap();
@@ -1500,39 +1143,51 @@ mod tests {
             .unwrap();
         assert_eq!(link_shift(&arena, picture), [5.0, 3.0]);
         assert_eq!(
-            Rulers::of(&arena, picture).linear,
-            Some([[5.0, 3.0], [15.0, 3.0]])
+            Rulers::of(&arena, picture).symmetry,
+            Some(([5.0, 3.0], 0.0))
         );
         assert_eq!(
-            Rulers::stored(&arena, picture).linear,
-            Some([[0.0, 0.0], [10.0, 0.0]])
+            Rulers::stored(&arena, picture).symmetry,
+            Some(([0.0, 0.0], 0.0))
         );
         // A ruler laid where it shows is kept where that is before the move.
-        let kept = kept_text(&arena, picture, LINEAR, Some("5,3,25,3".to_owned()));
-        assert_eq!(kept.as_deref(), Some("0,0,20,0"));
+        let kept = kept_text(&arena, picture, SYMMETRY, Some("5,3,0".to_owned()));
+        assert_eq!(kept.as_deref(), Some("0,0,0"));
         // Unlinked, the rulers stay where they show; undo puts all back.
         let before = arena.get_by_id(picture).unwrap().clone();
         let unlink = link_layer_edit(&arena, picture, false, None, "Unlink").unwrap();
         stack.apply(&mut arena, unlink).unwrap();
         assert!(!layer_linked(&arena, picture));
         assert_eq!(
-            Rulers::of(&arena, picture).linear,
-            Some([[5.0, 3.0], [15.0, 3.0]])
+            Rulers::of(&arena, picture).symmetry,
+            Some(([5.0, 3.0], 0.0))
         );
         stack.undo(&mut arena).unwrap();
         assert_eq!(*arena.get_by_id(picture).unwrap(), before);
-        // Guides linked to the ruler hide with it.
-        stack
-            .apply(&mut arena, edit(picture, GUIDES, text(GUIDES), "Guide"))
-            .unwrap();
+        // Rulers on a layer show only while that layer is edited.
         let elsewhere = ShowRange::EditingLayer.edit(picture, Some(layer), "Only");
         stack.apply(&mut arena, elsewhere).unwrap();
-        assert_eq!(Rulers::seen(&arena, picture, None).guides.len(), 2);
-        assert!(Rulers::seen(&arena, picture, None).linear.is_none());
-        stack
-            .apply(&mut arena, link_guide_edit(picture, true, "Link guide"))
-            .unwrap();
-        assert!(Rulers::seen(&arena, picture, None).guides.is_empty());
-        assert_eq!(Rulers::seen(&arena, picture, Some(layer)).guides.len(), 2);
+        assert!(Rulers::seen(&arena, picture, None).symmetry.is_none());
+        assert!(Rulers::seen(&arena, picture, Some(layer)).symmetry.is_some());
+    }
+
+    #[test]
+    fn a_merged_vanishing_point_on_the_horizon_is_grabbed_not_a_dot() {
+        let line = Omni::with_stroke(None, [[0.0, 100.0], [100.0, 0.0]]).unwrap();
+        let pair = Omni::with_stroke(Some(&line), [[50.0, -50.0], [50.0, 50.0]]).unwrap();
+        let merged = pair.vanishing_moved(0, 52.0, 5.0);
+        let rulers = Rulers {
+            omni: Some(merged),
+            ..Rulers::default()
+        };
+        assert_eq!(
+            rulers.handle_at([50.0, -50.0], 6.0),
+            Some(Handle::OmniHorizon(0))
+        );
+        // Dragged away, the point moves, and both its lines move with it.
+        let moved = rulers.moved(Handle::OmniHorizon(0), [120.0, -50.0], 0.0);
+        let omni = moved.omni.as_ref().unwrap();
+        assert!(near(omni.lines[0][0], [120.0, -50.0]));
+        assert!(near(omni.lines[1][0], [120.0, -50.0]));
     }
 }

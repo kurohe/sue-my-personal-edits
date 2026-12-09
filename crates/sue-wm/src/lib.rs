@@ -97,8 +97,8 @@ pub use palette::{Palette, PaletteOutcome, fuzzy_score};
 pub use scheduler::{Damage, FrameScheduler, FrameTicket, RenderDemand};
 pub use shell::view_key;
 pub use shell::{
-    HUB_FILES, HUB_HOME, HubButton, HubRow, INTERFACE_KEY, PHONE_FRAME_KEY, PIN_KEY, Shell,
-    ShellIo, WorkShelf, pinned, profile_label,
+    HUB_HOME, HubButton, HubRow, INTERFACE_KEY, PHONE_FRAME_KEY, PIN_KEY, Shell,
+    ShellIo, pinned, profile_label,
 };
 pub use spring::{SpringDamper, SpringMode, SpringParams};
 pub use text::{ArenaText, TYPING_PAUSE, Typing};

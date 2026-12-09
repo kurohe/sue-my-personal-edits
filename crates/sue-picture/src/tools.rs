@@ -75,8 +75,6 @@ pub const PICKS_CAMERA: u8 = 16;
 /// dust): fill small holes left in the ink, and select the specks.
 pub const FILL_LEFTOVER: u8 = 8;
 pub const SELECT_GARBAGE: u8 = 9;
-/// The Ruler tool's Guide sub tool's mode.
-pub const GUIDE_RULER: u8 = 3;
 /// The Figure tool's effect lines, by mode.
 pub const SATURATED_LINES: u8 = 5;
 pub const SPEED_LINES: u8 = 6;
@@ -123,7 +121,7 @@ pub enum Tool {
     Balloon,
     /// Comic panel borders.
     Frame,
-    /// Rulers and guides.
+    /// Rulers.
     Ruler,
     /// Tidies vector lines.
     CorrectLine,
@@ -450,13 +448,11 @@ impl Tool {
             }
             // Clip Studio Paint's Create ruler group, in its order.
             Self::Ruler => vec![
-                plain("Linear Ruler", 5),
                 plain("Curve Ruler", 6),
                 plain("Figure Ruler", 7),
                 plain("Ruler Pen", 8),
                 plain("Special Ruler", 2),
-                plain("Guide", GUIDE_RULER),
-                plain("Perspective Ruler", 1),
+                plain("Omni Ruler", 9),
                 SubTool {
                     lines: 2,
                     ..plain("Symmetrical Ruler", 0)
@@ -857,6 +853,14 @@ pub struct SubTool {
     pub lines: u32,
     /// A symmetrical ruler mirrors across its line (Line symmetry).
     pub mirror: bool,
+    /// The Omni Ruler lays a horizon and perspective lines (Perspective);
+    /// off, it lays free lines with two ends each, as the figure ruler does.
+    pub omni_perspective: bool,
+    /// The Omni Ruler's lines keep to 90 degrees (Snap to 90 degrees).
+    pub omni_right_angle: bool,
+    /// The Omni Ruler's lines show only between their two dots (Remove
+    /// extensions).
+    pub omni_segment: bool,
     /// A fill's Close gap level, 0 (none) to 4 (strongest).
     pub gap: u32,
     /// A fill's Area scaling, in pixels: above nothing under the lines,
@@ -889,14 +893,10 @@ pub struct SubTool {
     /// Its settings are locked: Tool Property shows them and changes
     /// nothing ([`Toolbox::settings_mut`]), and Reset leaves it.
     pub locked: bool,
-    /// What a ruler sub tool lays or does: the Special Ruler's kind
-    /// (`rulers::Special::NAMES`) or the Perspective Ruler's process (0
-    /// add a vanishing point, 1 delete one); for an eraser, how it erases
-    /// vector lines (`vector::Erase::NAMES`).
+    /// What a ruler sub tool lays: the Special Ruler's kind
+    /// (`rulers::Special::NAMES`); for an eraser, how it erases vector
+    /// lines (`vector::Erase::NAMES`).
     pub kind: u8,
-    /// A perspective ruler keeps its eye level where it is while its
-    /// vanishing points move (Fix eye level).
-    pub fix_eye_level: bool,
     /// A Correct Line level, 1 to 5 (Pinch level, Simplify).
     pub level: u32,
     /// A Correct Line amount: Pinch's effect range and Adjust line width's
@@ -1005,9 +1005,6 @@ pub struct SubTool {
     /// A ruler is laid on the layer being edited, else on a new layer of
     /// its own (Create at editing layer).
     pub at_editing_layer: bool,
-    /// A linear ruler's scale: unit marks this many pixels apart along
-    /// it (0: none).
-    pub ruler_scale: f32,
     /// Pinch vector line adds control points where the line bends
     /// (Add control point); Pinch and Redraw join the line to a line
     /// whose end they reach (Connect lines).
@@ -1113,6 +1110,9 @@ impl SubTool {
             tolerance: 0.0,
             lines: 1,
             mirror: true,
+            omni_perspective: true,
+            omni_right_angle: false,
+            omni_segment: false,
             gap: 0,
             spread: 0,
             refer_multiple: false,
@@ -1125,7 +1125,6 @@ impl SubTool {
             editing_area_only: false,
             locked: false,
             kind: 0,
-            fix_eye_level: true,
             level: 2,
             amount: 0.0,
             whole: false,
@@ -1163,7 +1162,6 @@ impl SubTool {
             line_fill: FIGURE_LINE,
             effect: crate::manga::EffectStyle::default(),
             at_editing_layer: true,
-            ruler_scale: 0.0,
             add_points: false,
             connect: false,
             gutter: [20.0, 40.0],

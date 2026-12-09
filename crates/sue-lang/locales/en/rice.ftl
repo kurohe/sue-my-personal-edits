@@ -161,6 +161,7 @@ io-byte_map_width = Byte map width
 io-max_ingest_mib = Largest file to open (MiB)
     .description = Sue does not open a file larger than this
 io-convert_dir = Folder for exported files
+io-save_dir = Folder for save files
     .description = Folder for exported and batch converted files (empty saves next to the source)
     .empty = Next to the source file
 

@@ -44,7 +44,7 @@ mod status;
 mod sue_menu;
 mod window;
 
-pub use hub::{HUB_FILES, HUB_HOME, HubButton, HubRow, WorkShelf};
+pub use hub::{HUB_HOME, HubButton, HubRow};
 pub use window::view_key;
 
 /// The rice key of the Hub's pin: the studio or tool Sue opens into at

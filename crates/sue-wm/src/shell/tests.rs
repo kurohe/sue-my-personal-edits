@@ -382,7 +382,7 @@ fn an_applets_place_joins_the_hubs_rail_and_draws_its_pane() {
             _ => None,
         })
         .collect();
-    assert_eq!(places, [crate::HUB_HOME, crate::HUB_FILES, "shelf"]);
+    assert_eq!(places, [crate::HUB_HOME, "shelf"]);
     assert!(seen.lock().unwrap().is_empty(), "Home shows first");
     rig.with(|io| {
         shell.handle(

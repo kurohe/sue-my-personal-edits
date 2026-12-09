@@ -5,8 +5,7 @@
 //! the preview over the canvas and the line laid on release are the same
 //! line: Shift keeps a straight line to every 45 degrees and a box shape
 //! square, the sub tool's Aspect keeps its ratio, and with the rulers on
-//! a straight line follows the ruler it starts on and a box shape lies in
-//! the perspective ruler's plane.
+//! a straight line follows the ruler it starts on.
 
 use egui::{Painter, Pos2, Shape, Stroke};
 use sue_core::Arena;
@@ -63,9 +62,9 @@ pub(crate) struct Bend {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Guides {
     rulers: Rulers,
-    /// Snap to Ruler: the linear, curve and figure rulers.
+    /// Snap to Ruler: the curve, figure and pen rulers.
     ruler: bool,
-    /// Snap to Special Ruler: the perspective and special rulers.
+    /// Snap to Special Ruler: the special rulers.
     special: bool,
     /// Picture pixels.
     reach: f32,
@@ -92,54 +91,6 @@ impl Guides {
         snap.follow(to, 0.0).or_else(|| Some(snap.project(to)))
     }
 
-    /// The four corners of the box dragged from `a` to `c` in the
-    /// perspective ruler's plane: upright (or toward the third vanishing
-    /// point) and toward whichever vanishing point the drag heads most
-    /// for. `None` without a perspective ruler that snaps.
-    fn perspective_box(&self, a: [f32; 2], c: [f32; 2]) -> Option<[[f32; 2]; 4]> {
-        let perspective = self.rulers.perspective.as_ref().filter(|_| self.special)?;
-        let count = perspective.points.len();
-        if count == 0 {
-            return None;
-        }
-        let drag = unit([c[0] - a[0], c[1] - a[1]])?;
-        let toward = |point: [f32; 2], at: [f32; 2]| unit([point[0] - at[0], point[1] - at[1]]);
-        // The vanishing point the drag runs toward the most (of the
-        // first two, the ones on the eye level).
-        let across = perspective.points[..count.min(2)]
-            .iter()
-            .copied()
-            .max_by(|p, q| {
-                let along = |point: [f32; 2]| {
-                    toward(point, a).map_or(0.0, |d| (d[0] * drag[0] + d[1] * drag[1]).abs())
-                };
-                along(*p).total_cmp(&along(*q))
-            })?;
-        let upright = perspective
-            .directions(a)
-            .last()
-            .copied()
-            .filter(|_| count < 3)
-            .unwrap_or([0.0, 1.0]);
-        let down = |at: [f32; 2]| {
-            if count >= 3 {
-                toward(perspective.points[2], at).unwrap_or(upright)
-            } else {
-                upright
-            }
-        };
-        let side = |at: [f32; 2]| toward(across, at);
-        let line = |at: [f32; 2], d: [f32; 2]| [at, [at[0] + d[0], at[1] + d[1]]];
-        let b = crate::rulers::crossing(line(a, side(a)?), line(c, down(c)))?;
-        let d = crate::rulers::crossing(line(a, down(a)), line(c, side(c)?))?;
-        Some([a, b, c, d])
-    }
-}
-
-/// A unit vector along `v`, or `None` for a zero one.
-fn unit(v: [f32; 2]) -> Option<[f32; 2]> {
-    let length = v[0].hypot(v[1]);
-    (length > 1e-6).then(|| [v[0] / length, v[1] / length])
 }
 
 /// A drawn Figure: its points in picture pixels, and whether the last
@@ -226,7 +177,7 @@ pub(crate) fn outline(
     }
     let to = constrained(sub, from, to, shift);
     // The shape in a box from (0, 0) to (1, 1), then laid in the box
-    // dragged (or the perspective ruler's plane).
+    // dragged.
     let (width, height) = ((to[0] - from[0]).abs(), (to[1] - from[1]).abs());
     let unit_points = match sub.mode {
         2 | 4 => (0..=96)
@@ -238,27 +189,19 @@ pub(crate) fn outline(
         POLYGON => polygon_points(sub.corners, sub.roundness, [width, height]),
         _ => rounded_box(sub.roundness, [width, height]),
     };
-    let points = match guides.perspective_box(from, to) {
-        Some(quad) => {
-            let map = SquareToQuad::new(quad);
-            unit_points.into_iter().map(|p| map.apply(p)).collect()
-        }
-        None => {
-            let (min, max) = (
-                [from[0].min(to[0]), from[1].min(to[1])],
-                [from[0].max(to[0]), from[1].max(to[1])],
-            );
-            unit_points
-                .into_iter()
-                .map(|[u, v]| {
-                    [
-                        min[0] + u * (max[0] - min[0]),
-                        min[1] + v * (max[1] - min[1]),
-                    ]
-                })
-                .collect()
-        }
-    };
+    let (min, max) = (
+        [from[0].min(to[0]), from[1].min(to[1])],
+        [from[0].max(to[0]), from[1].max(to[1])],
+    );
+    let points: Vec<[f32; 2]> = unit_points
+        .into_iter()
+        .map(|[u, v]| {
+            [
+                min[0] + u * (max[0] - min[0]),
+                min[1] + v * (max[1] - min[1]),
+            ]
+        })
+        .collect();
     Outline {
         points,
         closed: true,
@@ -333,46 +276,6 @@ fn polygon_points(corners: u32, roundness: f32, size: [f32; 2]) -> Vec<[f32; 2]>
         }
     }
     out
-}
-
-/// The projective map from the unit square onto four corners (Heckbert's
-/// square to quadrilateral), so a shape in the square lies in a plane
-/// seen in perspective.
-struct SquareToQuad {
-    m: [f32; 8],
-}
-
-impl SquareToQuad {
-    fn new([p0, p1, p2, p3]: [[f32; 2]; 4]) -> Self {
-        let sx = p0[0] - p1[0] + p2[0] - p3[0];
-        let sy = p0[1] - p1[1] + p2[1] - p3[1];
-        let (dx1, dx2) = (p1[0] - p2[0], p3[0] - p2[0]);
-        let (dy1, dy2) = (p1[1] - p2[1], p3[1] - p2[1]);
-        let det = dx1 * dy2 - dx2 * dy1;
-        let (g, h) = if det.abs() < 1e-9 || (sx.abs() < 1e-6 && sy.abs() < 1e-6) {
-            (0.0, 0.0)
-        } else {
-            ((sx * dy2 - dx2 * sy) / det, (dx1 * sy - sx * dy1) / det)
-        };
-        Self {
-            m: [
-                p1[0] - p0[0] + g * p1[0],
-                p3[0] - p0[0] + h * p3[0],
-                p0[0],
-                p1[1] - p0[1] + g * p1[1],
-                p3[1] - p0[1] + h * p3[1],
-                p0[1],
-                g,
-                h,
-            ],
-        }
-    }
-
-    fn apply(&self, [u, v]: [f32; 2]) -> [f32; 2] {
-        let [a, b, c, d, e, f, g, h] = self.m;
-        let w = (g * u + h * v + 1.0).max(1e-6);
-        [(a * u + b * v + c) / w, (d * u + e * v + f) / w]
-    }
 }
 
 /// The Curve from `from` to `to` bent so it passes through `through`
@@ -654,9 +557,8 @@ impl SuePaint {
             [from.x.max(to[0]), from.y.max(to[1])],
         );
         let mut area = Selection::new(size[0], size[1]);
-        let plain = guides.perspective_box([from.x, from.y], to).is_none();
         let (rectangle, ellipse) = (matches!(sub.mode, 1 | 3), matches!(sub.mode, 2 | 4));
-        if plain && rectangle && sub.roundness < 0.5 {
+        if rectangle && sub.roundness < 0.5 {
             let clamp = |value: f32, limit: u32| value.round().clamp(0.0, limit as f32) as u32;
             area.rect(
                 [
@@ -667,7 +569,7 @@ impl SuePaint {
                 ],
                 Op::Replace,
             );
-        } else if plain && ellipse {
+        } else if ellipse {
             area.ellipse([min[0], min[1], max[0], max[1]], Op::Replace);
         } else {
             area.polygon(&shape.points, Op::Replace);
@@ -940,18 +842,6 @@ mod tests {
     }
 
     #[test]
-    fn the_square_maps_onto_its_four_corners() {
-        let quad = [[0.0, 0.0], [100.0, 20.0], [100.0, 80.0], [0.0, 100.0]];
-        let map = SquareToQuad::new(quad);
-        for (unit, corner) in [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
-            .into_iter()
-            .zip(quad)
-        {
-            assert!(near(map.apply(unit), corner), "{unit:?}");
-        }
-    }
-
-    #[test]
     fn bezier_handles_bend_the_line_and_closed_ones_return() {
         let anchors = [[0.0, 0.0], [100.0, 0.0]];
         let straight = bezier(&anchors, &anchors, false);
@@ -960,40 +850,5 @@ mod tests {
         assert!(bent.iter().any(|p| p[1] < -10.0), "pulled up by the first");
         let closed = bezier(&[[0.0, 0.0], [100.0, 0.0], [50.0, 80.0]], &[], true);
         assert!(near(*closed.last().unwrap(), [0.0, 0.0]));
-    }
-
-    #[test]
-    fn a_rectangle_lies_in_the_perspective_plane() {
-        let guides = Guides {
-            rulers: Rulers {
-                perspective: Some(crate::rulers::Perspective {
-                    points: vec![[1000.0, 500.0]],
-                }),
-                ..Rulers::default()
-            },
-            ruler: true,
-            special: true,
-            reach: 10.0,
-        };
-        let shape = outline(&sub(1), [100.0, 100.0], [300.0, 300.0], false, &guides);
-        let xs: Vec<f32> = shape.points.iter().map(|p| p[0]).collect();
-        // Upright sides: two corners at x 100 and two at x 300; the top
-        // and bottom edges head for the vanishing point, so they are
-        // closer at x 300 than at x 100.
-        assert!(near([xs[0], 0.0], [100.0, 0.0]) && near([xs[2], 0.0], [300.0, 0.0]));
-        let left = (shape.points[3][1] - shape.points[0][1]).abs();
-        let right = (shape.points[2][1] - shape.points[1][1]).abs();
-        assert!(right < left, "{:?}", shape.points);
-        let off = Guides::default();
-        let plain = outline(&sub(1), [100.0, 100.0], [300.0, 300.0], false, &off);
-        assert_eq!(
-            plain.points,
-            vec![
-                [100.0, 100.0],
-                [300.0, 100.0],
-                [300.0, 300.0],
-                [100.0, 300.0]
-            ]
-        );
     }
 }

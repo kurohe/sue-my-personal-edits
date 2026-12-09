@@ -23,6 +23,7 @@ mod frame;
 mod lines_tones;
 mod modifiers;
 mod new;
+mod omni;
 mod pressure;
 mod register;
 mod settings;
@@ -41,7 +42,7 @@ use crate::studio::SuePaint;
 pub(crate) use anim::AnimDialog;
 use anim::{onion_ui, timeline_ui};
 use canvas::{
-    canvas_properties_ui, canvas_ui, convert_ui, grid_ui, perspective_ui, print_ui, proof_ui,
+    canvas_properties_ui, canvas_ui, convert_ui, grid_ui, print_ui, proof_ui,
     resolution_ui, shape_3d_ui,
 };
 use colorize::colorize_ui;
@@ -57,7 +58,7 @@ use text::text_ui;
 
 pub(crate) use crate::gradient_bar::GradientLibrary;
 pub(crate) use canvas::{
-    CanvasDialog, CanvasProperties, ConvertDialog, PerspectiveDialog, ResolutionDialog,
+    CanvasDialog, CanvasProperties, ConvertDialog, ResolutionDialog,
 };
 pub(crate) use color::{ColorDialog, ColorPicking, ColorTarget, cmyk_of, rgb_of_cmyk};
 pub(crate) use colorize::ColorizeDialog;
@@ -70,6 +71,7 @@ pub(crate) use modifiers::ModifiersDialog;
 #[cfg(test)]
 pub(crate) use new::SIZES;
 pub(crate) use new::{CanvasPreset, NEW_PRESET_TARGET, NewDialog, Project, new_presets};
+pub(crate) use omni::OmniPopup;
 pub(crate) use pressure::{DEFAULT_PEN_PRESSURE, PEN_PRESSURE, PressureDialog};
 #[cfg(test)]
 pub(crate) use settings::GESTURES;
@@ -104,9 +106,6 @@ pub(crate) enum Dialog {
     /// correction, its setting when the dialog opened, and whether the
     /// layer was just made (Cancel takes it away again).
     Correction(EntityId, Filter, String, bool),
-    /// Create Perspective Ruler: how many vanishing points, and whether
-    /// the ruler gets a new layer of its own.
-    Perspective(PerspectiveDialog),
     /// Onion Skin Settings.
     Onion(crate::anim::Onion),
     /// Export Timelapse: the video's size, length and shape, and its
@@ -375,7 +374,6 @@ impl Dialog {
             Dialog::Canvas(_) => Look::new(tr!("change-canvas-size"), Narrow, ok()),
             Dialog::Resolution(_) => Look::new(tr!("change-image-resolution"), Narrow, ok()),
             Dialog::Text(..) => Look::new(tr!("text"), Wide, ok()).enter_is_the_bodys(),
-            Dialog::Perspective(_) => Look::new(tr!("create-perspective-ruler"), Narrow, ok()),
             Dialog::Onion(_) => Look::new(tr!("onion-skin-settings"), Form, ok()),
             Dialog::Timelapse(_) => Look::new(tr!("export-timelapse"), Form, ok()),
             Dialog::Material(_) => Look::new(tr!("register-material"), Form, ok()),
@@ -493,6 +491,7 @@ impl SuePaint {
     ) {
         self.save_ask_ui(ctx, cx, theme);
         self.color_popup_ui(ctx, cx, theme);
+        self.omni_popup_ui(ctx, cx, theme);
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
@@ -630,7 +629,6 @@ impl SuePaint {
             Dialog::Template(name) => assets::template_ui(ui, name, theme),
             Dialog::WebtoonDisplay(display) => assets::webtoon_display_ui(ui, display, theme),
             Dialog::Timelapse(dialog) => dialog.ui(ui, theme),
-            Dialog::Perspective(perspective) => perspective_ui(ui, perspective, theme),
             Dialog::Correction(_, filter, ..) => self.correction_dialog_ui(ui, filter, cx, theme),
             Dialog::Colorize(colorize) => colorize_ui(ui, colorize, theme),
             Dialog::Canvas(canvas) => canvas_ui(ui, canvas, theme),
@@ -688,7 +686,6 @@ impl SuePaint {
             Dialog::Frame(frame) => self.add_frame_layer(cx, frame),
             Dialog::ImportMany(many) => self.import_many_ok(cx, &many),
             Dialog::Text(layer, lettering) => self.put_text(cx, layer, &lettering),
-            Dialog::Perspective(perspective) => self.perspective_ok(cx, perspective),
             Dialog::Timelapse(dialog) => self.ask_export_timelapse(cx, dialog.export),
             Dialog::Material(form) => self.register_material(cx, &form),
             Dialog::Template(name) => self.register_template(cx, &name),
@@ -756,7 +753,6 @@ impl SuePaint {
             | Dialog::Canvas(_)
             | Dialog::Resolution(_)
             | Dialog::Text(..)
-            | Dialog::Perspective(_)
             | Dialog::Onion(_)
             | Dialog::Timelapse(_)
             | Dialog::Material(_)

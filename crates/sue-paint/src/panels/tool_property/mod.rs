@@ -507,6 +507,25 @@ impl<'h> Rows<'h> {
         changed
     }
 
+    /// A check box row that is grayed out unless `on` (and the sub tool's
+    /// settings may be changed). Returns `true` when it flipped.
+    pub(crate) fn check_when(
+        &mut self,
+        ui: &mut Ui,
+        id: &str,
+        category: Category,
+        label: &str,
+        hint: Option<&str>,
+        value: &mut bool,
+        on: bool,
+    ) -> bool {
+        let was = self.enabled;
+        self.enabled = was && on;
+        let flipped = self.check(ui, id, category, label, hint, value);
+        self.enabled = was;
+        flipped
+    }
+
     /// A check box row, with `hint` when the pointer rests on it. Returns
     /// `true` when it flipped.
     pub(crate) fn check(

@@ -761,32 +761,19 @@ fn check_window_manager(subject: &mut Subject) -> Result<String, String> {
             .iter()
             .any(|(drawn, _)| drawn == button)
     };
-    for place in [sue_wm::HUB_HOME, sue_wm::HUB_FILES, sue_paint::hub::PLACE] {
-        ensure(
-            has(runtime, &sue_wm::HubButton::Place(place.to_owned())),
-            "the Hub's rail misses Home, Files or Materials",
-        )?;
-    }
-    runtime.request(
-        ShellRequest::HubPlace(sue_paint::hub::PLACE.to_owned()),
-        &mut tex,
-        clock,
-    );
-    run_frames(runtime, &ctx, &mut clock, Vec::new());
     ensure(
-        runtime.shell.hub_place() == Some(sue_paint::hub::PLACE),
-        "the Hub's Materials place did not open",
+        has(runtime, &sue_wm::HubButton::Place(sue_wm::HUB_HOME.to_owned())),
+        "the Hub's rail misses Home",
     )?;
     runtime.request(
-        ShellRequest::HubPlace(sue_wm::HUB_FILES.to_owned()),
+        ShellRequest::HubPlace(sue_wm::HUB_HOME.to_owned()),
         &mut tex,
         clock,
     );
     run_frames(runtime, &ctx, &mut clock, Vec::new());
     ensure(
-        runtime.shell.hub_place() == Some(sue_wm::HUB_FILES)
-            && has(runtime, &sue_wm::HubButton::Upkeep),
-        "the Hub's Files place did not open",
+        has(runtime, &sue_wm::HubButton::Upkeep),
+        "Home's Jump Back In has no upkeep menu",
     )?;
     runtime.request(ShellRequest::Hub, &mut tex, clock);
     run_frames(runtime, &ctx, &mut clock, Vec::new());
