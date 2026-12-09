@@ -10,7 +10,7 @@ use sue_core::{
     Arena, Bundle, ComponentKind, ComponentRegistry, Entity, EntityId, FormatError, FormatHandler,
     FormatInfo, FormatRegistry, PixelFormat, Properties, PropertyDef, StringBuffer, SueFile, Value,
 };
-use sue_model::{AttributeData, Domain, Encoded, Geometry, PrimKind, Table, class};
+use sue_model::{Encoded, Table, class};
 
 use crate::picture_ops::{PictureOptions, transform_picture, write_picture};
 use crate::{

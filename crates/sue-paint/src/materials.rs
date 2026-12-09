@@ -768,8 +768,6 @@ pub const USED_KEY: &str = "sue_paint.material.used";
 pub const ADDED_KEY: &str = "sue_paint.material.added";
 /// The words people tagged it with, separated by commas.
 pub const TAGS_KEY: &str = "sue_paint.material.tags";
-/// The file in the materials location keeping the library's entities.
-const LIBRARY_FILE: &str = "library.sue";
 /// The rice key of the materials location ("" is Sue Paint's folder).
 pub const LOCATION_KEY: &str = "sue_paint.materials_dir";
 

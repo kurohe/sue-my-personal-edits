@@ -84,10 +84,11 @@ impl std::io::Write for Cut<'_> {
 /// What a save of `arena` into a new file writes.
 fn saved_alone(arena: &sue_core::Arena) -> Vec<u8> {
     let mut file = SueFile::new();
-    crate::runtime::save::fill(
+    crate::runtime::save::fill_of(
         &mut file,
         arena,
         &sue_core::pixels::PixelOptions::SAVE,
+        None,
         None,
     );
     file.to_bytes()
@@ -158,10 +159,11 @@ fn a_save_that_fails_at_any_byte_leaves_the_old_file_whole() {
     let old = std::fs::read(&path).unwrap();
     paint(&mut runtime, 20, 70);
     let mut file = SueFile::new();
-    crate::runtime::save::fill(
+    crate::runtime::save::fill_of(
         &mut file,
         &runtime.engine.world.arena,
         &sue_core::pixels::PixelOptions::SAVE,
+        None,
         None,
     );
     let new = file.to_bytes();

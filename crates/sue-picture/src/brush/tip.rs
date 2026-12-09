@@ -196,19 +196,6 @@ pub struct Jitter {
     pub stroke_value: f32,
 }
 
-/// `color` moved by up to `amounts` (hue, saturation, luminosity, toward
-/// `sub`) with the four chances in `chance` (0 to 1).
-fn jittered(color: [f32; 3], sub: [f32; 3], amounts: [f32; 4], chance: [f32; 4]) -> [f32; 3] {
-    let spread = |amount: f32, chance: f32| (chance * 2.0 - 1.0) * amount.clamp(0.0, 1.0);
-    let mut hsv = crate::color::Hsv::from_rgb(color);
-    hsv.h = (hsv.h + spread(amounts[0], chance[0]) * 180.0).rem_euclid(360.0);
-    hsv.s = (hsv.s + spread(amounts[1], chance[1])).clamp(0.0, 1.0);
-    hsv.v = (hsv.v + spread(amounts[2], chance[2])).clamp(0.0, 1.0);
-    let rgb = hsv.to_rgb();
-    let toward = chance[3] * amounts[3].clamp(0.0, 1.0);
-    [0, 1, 2].map(|i| rgb[i] + (sub[i] - rgb[i]) * toward)
-}
-
 /// An affine map of layer pixels, `[a, b, c, d, tx, ty]`: a point goes to
 /// `(a x + b y + tx, c x + d y + ty)`. A stroke paints once through each of
 /// its copies (symmetry rulers).
@@ -263,17 +250,6 @@ pub fn symmetry(center: [f32; 2], angle: f32, lines: u32, mirror: bool) -> Vec<C
         }
     }
     out
-}
-
-/// A steady chance from 0 to 1 for `seed` and `salt`.
-fn noise(seed: u32, salt: u32) -> f32 {
-    let mut h = seed ^ salt.wrapping_mul(0x9E37_79B1);
-    h ^= h >> 16;
-    h = h.wrapping_mul(0x85EB_CA6B);
-    h ^= h >> 13;
-    h = h.wrapping_mul(0xC2B2_AE35);
-    h ^= h >> 16;
-    (h & 0xFFFF) as f32 / 65_535.0
 }
 
 /// The shape and behavior of a brush.

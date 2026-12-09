@@ -33,6 +33,11 @@ pub(crate) fn preview(arena: &Arena) -> Option<Chunk> {
         .iter()
         .find(|(_, entity)| sue_model::picture::is_picture(entity))
         .map(|(_, entity)| entity.id())?;
+    preview_of(arena, picture)
+}
+
+/// The preview of `picture` in `arena`, as [`preview`] makes it.
+pub(crate) fn preview_of(arena: &Arena, picture: sue_core::EntityId) -> Option<Chunk> {
     let flat = flatten(
         arena,
         picture,
@@ -53,17 +58,31 @@ pub(crate) fn preview(arena: &Arena) -> Option<Chunk> {
 /// `arena` saved into `file` (incrementally) with its preview, the way
 /// Save writes a project. The preview of a project without a picture is
 /// removed, so no card shows what the project no longer holds.
-pub(crate) fn fill(
+/// As [`fill`], for one picture: when `root` is given, only that picture
+/// and what it points at are saved (one file per illustration), with its
+/// preview; otherwise the whole arena, previewed by its first picture.
+pub(crate) fn fill_of(
     file: &mut SueFile,
     arena: &Arena,
     options: &PixelOptions,
     job: Option<&JobContext>,
+    root: Option<sue_core::EntityId>,
 ) {
-    file.set_arena_with(arena, &|_| true, options);
+    let preview_chunk = match root {
+        Some(root) => {
+            let keep = super::picture_closure(arena, root);
+            file.set_arena_with(arena, &|entity| keep.contains(&entity.id()), options);
+            preview_of(arena, root)
+        }
+        None => {
+            file.set_arena_with(arena, &|_| true, options);
+            preview(arena)
+        }
+    };
     if let Some(job) = job {
         job.set_progress(0.5);
     }
-    match preview(arena) {
+    match preview_chunk {
         Some(chunk) => file.set(chunk),
         None => {
             file.remove(THUMBNAIL);
@@ -85,6 +104,8 @@ pub(crate) struct SaveInput {
     pub path: PathBuf,
     /// A test makes the write fail after this many bytes.
     pub fail_after: Option<u64>,
+    /// The picture this file saves (one file per illustration), if any.
+    pub root: Option<sue_core::EntityId>,
 }
 
 /// Saves `input` to its path; the file comes back either way, with the
@@ -95,9 +116,10 @@ pub(crate) fn save(input: SaveInput, job: Option<&JobContext>) -> (SueFile, Resu
         arena,
         path,
         fail_after,
+        root,
     } = input;
     let mut file = Arc::unwrap_or_clone(file);
-    fill(&mut file, &arena, &PixelOptions::SAVE, job);
+    fill_of(&mut file, &arena, &PixelOptions::SAVE, job, root);
     // The snapshot's pixels are let go before the write, so a stroke made
     // meanwhile copies nothing more than it must.
     drop(arena);

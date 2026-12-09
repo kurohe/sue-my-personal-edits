@@ -905,23 +905,6 @@ fn rigged(parsed: &Parsed, look: &Look) -> Option<Shaped> {
                 .position(|name| !other.is_empty() && *name == other),
         });
     }
-    // A hand or foot with two bones above it is a limb that follows it.
-    let finger = [
-        "index", "thumb", "middle", "ring", "pinky", "little", "finger", "toe",
-    ];
-    let mut limbs = Vec::new();
-    for (index, name) in lower.iter().enumerate() {
-        if !(name.contains("hand") || name.contains("foot") || name.contains("ankle"))
-            || finger.iter().any(|part| name.contains(part))
-        {
-            continue;
-        }
-        if let Some(low) = joints[index].parent
-            && let Some(up) = joints[low].parent
-        {
-            limbs.push([up, low, index]);
-        }
-    }
     let mut order = Vec::with_capacity(joints.len());
     let mut done = vec![false; joints.len()];
     while order.len() < joints.len() {
@@ -967,10 +950,7 @@ fn rigged(parsed: &Parsed, look: &Look) -> Option<Shaped> {
         detail: Vec::new(),
         axes: Vec::new(),
         relief: None,
-        hands: [figure::IDENTITY; 2],
-        thumb_axes: Vec::new(),
         frame: Some(crate::three::frame_of_points(&parsed.points)),
-        limbs,
         twists: Vec::new(),
         along: Vec::new(),
         dual: Vec::new(),
@@ -1149,10 +1129,9 @@ pub(crate) fn rig(id: u64) -> Option<Arc<Shaped>> {
 pub fn import(
     bytes: Vec<u8>,
     name: &str,
-    extension: &str,
+    _extension: &str,
     beside: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<Entity, String> {
-    use sue_core::FormatHandler as _;
     // An OBJ with a material file beside it: read with its colors and
     // pictures, and kept as one GLB that holds them.
 

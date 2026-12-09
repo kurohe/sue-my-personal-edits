@@ -1,6 +1,6 @@
 //! Checks a language against English: which messages it lacks, which it
 //! has that English no longer does, and which use other variables. What
-//! `sue-cli lang check` prints and what the tests require.
+//! `sue lang check` prints and what the tests require.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

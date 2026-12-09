@@ -51,18 +51,9 @@ pub struct Shaped {
     pub axes: Vec<(usize, [[f32; 3]; 2])>,
     /// The hands' relief.
     pub relief: Option<Arc<Relief>>,
-    /// For each of a body's hands: the hand figure's axes in the hand
-    /// joint's own frame, which carries a hand pose onto the body.
-    pub hands: [Mat3; 2],
-    /// For each of a hand's three thumb joints: the axis it really bends
-    /// about, in the hand's own axes at rest.
-    pub thumb_axes: Vec<[f32; 3]>,
     /// The middle and size the figure is framed by, when it is not one
     /// of Sue's own (an imported model).
     pub frame: Option<([f32; 3], f32)>,
-    /// The limbs that follow a dragged hand or foot: the upper joint,
-    /// the lower one, and the hand or foot.
-    pub limbs: Vec<[usize; 3]>,
     /// The parts whose twist is spread along their length.
     pub twists: Vec<Twist>,
     /// Where each point is along each twisting part it follows (see
@@ -111,10 +102,7 @@ fn shaped_nothing() -> Shaped {
         detail: Vec::new(),
         axes: Vec::new(),
         relief: None,
-        hands: [IDENTITY; 2],
-        thumb_axes: Vec::new(),
         frame: None,
-        limbs: Vec::new(),
         twists: Vec::new(),
         along: Vec::new(),
         dual: Vec::new(),

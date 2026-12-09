@@ -366,6 +366,17 @@ impl RelationStore {
         found.into_iter().map(|(_, to)| to).collect()
     }
 
+    /// Every entity `from` points at, by any kind of relation, in order
+    /// of kind and then of position.
+    #[must_use]
+    pub fn outgoing(&self, from: EntityId) -> Vec<EntityId> {
+        self.edges
+            .range((from, String::new(), EntityId::NIL)..)
+            .take_while(|((source, _, _), _)| *source == from)
+            .map(|((_, _, to), _)| *to)
+            .collect()
+    }
+
     /// The children of `parent` ([`CHILD`] targets), in order.
     #[must_use]
     pub fn children(&self, parent: EntityId) -> Vec<EntityId> {

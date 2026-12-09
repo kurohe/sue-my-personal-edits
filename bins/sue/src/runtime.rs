@@ -200,6 +200,9 @@ pub struct Runtime {
     saved_at: Option<u64>,
     /// The arena's revision the work kept by this run holds.
     kept_at: Option<u64>,
+    /// The picture (or entity) whose work this run keeps; when another
+    /// is worked on, the kept work starts over under its own id.
+    kept_root: Option<sue_core::EntityId>,
     /// The kept work as its files hold it, so the next keep adds only
     /// what changed (`None`: the next keep writes it whole).
     kept: Option<Kept>,
@@ -285,6 +288,7 @@ impl Runtime {
             next_autosave: None,
             saved_at: None,
             kept_at: None,
+            kept_root: None,
             kept: None,
             saving: None,
             save_next: None,
@@ -800,6 +804,24 @@ impl Runtime {
         }
     }
 
+    /// The picture the user works on (or, when the page shows something
+    /// that is not a picture, the entity it works on). Only its work is
+    /// kept: other pictures open in the same arena are not.
+    fn focused_root(&self) -> Option<sue_core::EntityId> {
+        let arena = &self.engine.world.arena;
+        let page = self.shell.page().cloned();
+        let focus = page
+            .as_ref()
+            .and_then(|id| self.applets.get(id))
+            .and_then(|applet| applet.focus())
+            .or_else(|| self.first_page(page.as_ref()).map(|(entity, _)| entity))?;
+        let entity = arena.get_by_id(focus).ok()?;
+        if sue_model::picture::is_picture(entity) {
+            return Some(focus);
+        }
+        sue_model::picture::picture_of(arena, focus).or(Some(focus))
+    }
+
     /// Keeps the work if it changed and nobody saved it, for the Hub to
     /// offer under Unsaved Work, on a job from a snapshot of the arena
     /// (only what changed since the last keep is written); lets the kept
@@ -823,6 +845,18 @@ impl Runtime {
         if Some(revision) == self.kept_at {
             return;
         }
+        let Some(root) = self.focused_root() else {
+            return;
+        };
+        if self.kept_root != Some(root) {
+            // Another picture is worked on: its work is kept apart from
+            // the last one's, which stays for the Hub to offer.
+            self.kept = None;
+            self.kept_at = None;
+            self.work.start_over();
+            self.kept_root = Some(root);
+        }
+        let keep = picture_closure(&self.engine.world.arena, root);
         let (name, page) = self.what_is_open();
         let Some(autosave) = self
             .work
@@ -856,12 +890,12 @@ impl Runtime {
                 let mut next = kept.file.clone();
                 next.set_arena_with(
                     &snapshot,
-                    &|_| true,
+                    &|entity| keep.contains(&entity.id()),
                     &sue_core::pixels::PixelOptions::AUTOSAVE,
                 );
                 job.set_progress(0.5);
                 let written = target
-                    .write(Some(kept), next, || save::preview(&snapshot))
+                    .write(Some(kept), next, || save::preview_of(&snapshot, root))
                     .map_err(|error| error.to_string());
                 job.set_progress(1.0);
                 let result = written.as_ref().map(|_| ()).map_err(Clone::clone);
@@ -1536,6 +1570,7 @@ impl Runtime {
             file: std::mem::take(&mut self.project_file),
             arena: self.engine.world.arena.clone(),
             path: path.to_path_buf(),
+            root: self.focused_root(),
             #[cfg(test)]
             fail_after: self.fail_save_after,
             #[cfg(not(test))]
@@ -1903,3 +1938,22 @@ impl Runtime {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// `picture` and every entity it points at, by any relation (its layers,
+/// their models and masks, and what those point at), so the work kept
+/// for one picture holds that picture and nothing else.
+pub(crate) fn picture_closure(
+    arena: &sue_core::Arena,
+    picture: sue_core::EntityId,
+) -> std::collections::HashSet<sue_core::EntityId> {
+    let mut found = std::collections::HashSet::from([picture]);
+    let mut stack = vec![picture];
+    while let Some(at) = stack.pop() {
+        for next in arena.relations().outgoing(at) {
+            if found.insert(next) {
+                stack.push(next);
+            }
+        }
+    }
+    found
+}
