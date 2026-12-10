@@ -15,13 +15,11 @@
 //! its files are in the Hub's Files place, and File, Back to the Hub goes
 //! there. Everything here is on this device; nothing goes online.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use sue_core::{EntityId, Properties};
 use sue_wm::files::thumbs::shrink;
-use sue_wm::files::{Thumb, Thumbnailer, View};
-use sue_wm::start::{self as page};
+use sue_wm::files::{Thumb, Thumbnailer};
 
 use sue_wm::{AppletContext, AppletId, FilePick, MenuBar, ShellRequest, TransferKind, unix_now};
 
@@ -122,44 +120,9 @@ pub(crate) enum Node {
     Recent,
 }
 
-/// What the browser of materials shows.
-#[derive(Debug)]
-pub(crate) struct MaterialsState {
-    pub(crate) node: Node,
-    /// All materials shows its kinds under it.
-    open: bool,
-    pub(crate) search: String,
-    /// 0 by date added, 1 by name, 2 by last used.
-    pub(crate) sort: usize,
-    pub(crate) reversed: bool,
-    pub(crate) view: View,
-    /// The chips that are on: 0 Sue Paint's own, 1 added by you.
-    pub(crate) origins: HashSet<u8>,
-    pub(crate) chosen: HashSet<EntityId>,
-    /// Delete was clicked once in the toolbar.
-    armed: bool,
-}
-
-impl Default for MaterialsState {
-    fn default() -> Self {
-        Self {
-            node: Node::All,
-            open: true,
-            search: String::new(),
-            sort: 0,
-            reversed: false,
-            view: View::Large,
-            origins: HashSet::new(),
-            chosen: HashSet::new(),
-            armed: false,
-        }
-    }
-}
-
 /// Everything the Materials place keeps between frames.
 #[derive(Debug, Default)]
 pub(crate) struct MaterialsPlace {
-    pub(crate) materials: MaterialsState,
     /// The material library, found when first shown, with the folder it
     /// was found in.
     library: Option<(Option<PathBuf>, Library)>,

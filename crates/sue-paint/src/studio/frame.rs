@@ -127,18 +127,7 @@ impl SuePaint {
         {
             self.nudge_release(gesture, cx);
         }
-        if let Some(Gesture::Move { layers, .. }) = self.gesture.take() {
-            let mut steps = Batch::new(tr!("move-layer"));
-            for (layer, _, old) in layers {
-                for (key, before) in [(picture::X, old[0].clone()), (picture::Y, old[1].clone())] {
-                    steps = steps.then(match before {
-                        Some(value) => SetProperty::new(layer, key, value),
-                        None => SetProperty::remove(layer, key),
-                    });
-                }
-            }
-            cx.record(ArenaEdit(steps));
-        }
+        self.gesture = None;
         if let Some(live) = self.live.take() {
             let label = cx
                 .world

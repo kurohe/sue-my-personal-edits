@@ -161,7 +161,6 @@ impl SuePaint {
             ) => {
                 self.trace_drag(pos, viewport, size);
             }
-            Some(Gesture::Move { .. }) => self.move_drag(pos, viewport, size, cx),
             Some(Gesture::Bucket { .. }) => self.bucket_drag(pos, viewport, size),
             Some(Gesture::Scrub { .. }) => self.scrub_drag(pos, viewport, size, cx),
             Some(Gesture::Keyed { .. }) => self.keyed_drag(pos, viewport, size, cx),
@@ -280,7 +279,6 @@ impl SuePaint {
                 self.lasso_fill(&sub, close, &points, size, cx);
             }
             gesture @ Gesture::Lasso { .. } => self.lasso_release(gesture, size),
-            gesture @ Gesture::Move { .. } => self.move_release(gesture, cx),
             gesture @ Gesture::Scrub { .. } => self.scrub_release(gesture, viewport, size, cx),
             // Move layer's drag of the selected pixels ends with it.
             Gesture::Transform { .. } if self.move_lift => self.move_lift_release(cx),

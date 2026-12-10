@@ -1,7 +1,7 @@
 //! The Move layer tool on the canvas: a drag moves the current raster
 //! layer, every layer of the current folder, or (with a selection) only
 //! the pixels selected, one undo step when it is let go. All of it goes
-//! through the transform tool's Move handle (`crate::transform`). With "Move the
+//! through the transform tool's Move handle (`crate::transform_ui`). With "Move the
 //! object at the clicked position" it moves the layer painted where the
 //! click lands instead; with "Move layers in the selected area" every
 //! layer painted inside the selection, whole. Its Object to move can
@@ -9,12 +9,10 @@
 
 use egui::{Pos2, Rect};
 use sue_core::EntityId;
-use sue_core::txn::{Batch, SetProperty};
-use sue_model::picture;
-use sue_wm::{AppletContext, ArenaEdit};
+use sue_core::txn::SetProperty;
+use sue_wm::AppletContext;
 
 use super::Press;
-use crate::doc;
 use crate::fill::Exclude;
 use crate::studio::{Gesture, SuePaint};
 use crate::tools::{MOVES_GRID, MOVES_TONE, SubTool};
@@ -95,71 +93,6 @@ impl SuePaint {
         if self.transform.is_some() {
             self.begin_drag(crate::transform_ui::Handle::Move, [p.x, p.y]);
             self.move_lift = true;
-        }
-    }
-
-    /// The layers dragged to `pos`: both where they were and where they
-    /// go are drawn again.
-    pub(super) fn move_drag(
-        &mut self,
-        pos: Pos2,
-        viewport: Rect,
-        size: [u32; 2],
-        cx: &mut AppletContext<'_>,
-    ) {
-        let (Some(Gesture::Move { layers, start }), Some(doc)) =
-            (self.gesture.as_ref(), self.docs.get(self.active))
-        else {
-            return;
-        };
-        let p = doc.view.to_picture(viewport, size, pos);
-        let (dx, dy) = (
-            (p.x - start.x).round() as i64,
-            (p.y - start.y).round() as i64,
-        );
-        let mut rect: Option<[u32; 4]> = None;
-        for (layer, origin, _) in layers {
-            let next = [origin[0] + dx, origin[1] + dy];
-            let Some(area) = moved(&mut cx.world.arena, *layer, next) else {
-                continue;
-            };
-            rect = Some(rect.map_or(area, |rect| {
-                [
-                    rect[0].min(area[0]),
-                    rect[1].min(area[1]),
-                    rect[2].max(area[2]),
-                    rect[3].max(area[3]),
-                ]
-            }));
-        }
-        if let Some(rect) = rect
-            && let Some(doc) = self.doc_mut()
-        {
-            doc.compositor.refresh(&cx.world.arena, rect);
-        }
-    }
-
-    /// The layers let go: the move as one undo step.
-    pub(super) fn move_release(&mut self, gesture: Gesture, cx: &mut AppletContext<'_>) {
-        let Gesture::Move { layers, .. } = gesture else {
-            return;
-        };
-        let mut steps = Batch::new(tr!("move-layer"));
-        let mut changed = false;
-        for (layer, _, old) in layers {
-            if position(&cx.world.arena, layer) == old {
-                continue;
-            }
-            changed = true;
-            for (key, before) in [(picture::X, &old[0]), (picture::Y, &old[1])] {
-                steps = steps.then(match before {
-                    Some(value) => SetProperty::new(layer, key, value.clone()),
-                    None => SetProperty::remove(layer, key),
-                });
-            }
-        }
-        if changed {
-            cx.record(ArenaEdit(steps));
         }
     }
 
@@ -351,59 +284,6 @@ impl SuePaint {
             tr!("scale-rotate")
         }
     }
-}
-
-/// `layer`'s position properties as they are now.
-fn position(arena: &sue_core::Arena, layer: EntityId) -> [Option<sue_core::Value>; 2] {
-    arena
-        .get_by_id(layer)
-        .map(|entity| {
-            [
-                entity.property(picture::X).cloned(),
-                entity.property(picture::Y).cloned(),
-            ]
-        })
-        .unwrap_or_default()
-}
-
-/// Puts `layer` at `next`; the picture area it covered and covers now,
-/// or `None` when it did not move.
-fn moved(arena: &mut sue_core::Arena, layer: EntityId, next: [i64; 2]) -> Option<[u32; 4]> {
-    let (was, size) = arena.get_by_id(layer).ok().and_then(|entity| {
-        let raster = doc::raster(arena, layer)?;
-        let at = |key: &str| {
-            entity
-                .property(key)
-                .and_then(sue_core::Value::as_i64)
-                .unwrap_or(0)
-        };
-        Some((
-            [at(picture::X), at(picture::Y)],
-            [raster.width(), raster.height()],
-        ))
-    })?;
-    if was == next {
-        return None;
-    }
-    if let Ok(entity) = arena.get_by_id_mut(layer) {
-        entity.properties_mut().set(picture::X, next[0]);
-        entity.properties_mut().set(picture::Y, next[1]);
-    }
-    let area = |at: [i64; 2]| {
-        [
-            at[0].max(0),
-            at[1].max(0),
-            (at[0] + i64::from(size[0])).max(0),
-            (at[1] + i64::from(size[1])).max(0),
-        ]
-    };
-    let (a, b) = (area(was), area(next));
-    Some([
-        a[0].min(b[0]) as u32,
-        a[1].min(b[1]) as u32,
-        a[2].max(b[2]).min(i64::from(u32::MAX)) as u32,
-        a[3].max(b[3]).min(i64::from(u32::MAX)) as u32,
-    ])
 }
 
 /// `keys` of `entity` set back to `before` (removed where it had none).

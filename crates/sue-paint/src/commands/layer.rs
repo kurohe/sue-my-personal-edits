@@ -388,9 +388,8 @@ fn show_rulers(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
     }
 }
 
-/// A symmetrical ruler or a concentric circle ruler in the middle of the
-/// canvas, picked and shown.
-fn middle_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, symmetry: bool) {
+/// A concentric circle ruler in the middle of the canvas, picked and shown.
+fn middle_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>) {
     let Some(picture) = paint.picture() else {
         return;
     };
@@ -404,26 +403,13 @@ fn middle_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, symmetry: bool
         return;
     };
     let middle = [size[0] as f32 / 2.0, size[1] as f32 / 2.0];
-    let (key, text, label, mode) = if symmetry {
-        let rulers = crate::rulers::Rulers {
-            symmetry: Some((middle, std::f32::consts::FRAC_PI_2)),
-            ..crate::rulers::Rulers::default()
-        };
-        (
-            crate::rulers::SYMMETRY,
-            rulers.text(crate::rulers::SYMMETRY),
-            tr!("create-symmetrical-ruler"),
-            0,
-        )
-    } else {
-        let special = crate::rulers::Special::Concentric(middle);
-        (
-            crate::rulers::SPECIAL,
-            Some(special.to_text()),
-            tr!("create-concentric-circle-ruler"),
-            2,
-        )
-    };
+    let special = crate::rulers::Special::Concentric(middle);
+    let (key, text, label, mode) = (
+        crate::rulers::SPECIAL,
+        Some(special.to_text()),
+        tr!("create-concentric-circle-ruler"),
+        2,
+    );
     if SuePaint::apply(
         cx,
         crate::rulers::edit_shown(&cx.world.arena, picture, key, text, &label),
@@ -439,12 +425,8 @@ fn middle_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, symmetry: bool
     }
 }
 
-fn symmetry_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    middle_ruler(paint, cx, true);
-}
-
 fn circle_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    middle_ruler(paint, cx, false);
+    middle_ruler(paint, cx);
 }
 
 fn delete_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
@@ -1264,12 +1246,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
     c("layer.ruler.show", "show-ruler", show_rulers)
         .icon("tool-ruler")
         .state(show_rulers_state),
-    c(
-        "layer.ruler.symmetry",
-        "create-symmetrical-ruler",
-        symmetry_ruler,
-    )
-    .icon("tool-ruler"),
     c(
         "layer.ruler.circle",
         "create-concentric-circle-ruler",

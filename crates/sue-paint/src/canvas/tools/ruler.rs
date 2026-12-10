@@ -1,16 +1,50 @@
 //! The Ruler tool on the canvas: rulers laid by a drag (special,
-//! symmetrical, figure, omni), the curve ruler clicked point by
+//! omni), the curve ruler clicked point by
 //! point, the ruler pen drawn freehand, and ruler handles dragged.
 
 use egui::{Pos2, Rect, pos2};
 use sue_wm::AppletContext;
 
 use super::Press;
-use crate::dialogs::OmniPopup;
 use crate::studio::{Gesture, SuePaint};
 use crate::tools::{SubTool, Tool};
 
 impl SuePaint {
+    /// The Ruler tool's Omni Ruler sub tool.
+    /// It takes only the toolbox, so a document can stay borrowed.
+    pub(crate) fn omni_sub(toolbox: &crate::tools::Toolbox) -> Option<&crate::tools::SubTool> {
+        toolbox
+            .subs(Tool::Ruler)
+            .iter()
+            .find(|sub| sub.mode == 9)
+    }
+
+    /// The Omni Ruler's copies and kind as the Ruler tool now sets them:
+    /// they apply to every free omni ruler on the canvas, so changing them
+    /// changes the rulers already laid.
+    pub(crate) fn ruler_instancing(&self) -> (u32, crate::rulers::CopyKind) {
+        Self::omni_sub(&self.toolbox)
+            .map_or((1, crate::rulers::CopyKind::Parallel), |sub| {
+                (
+                    sub.omni_copies,
+                    crate::rulers::CopyKind::from_index(sub.omni_copy_kind),
+                )
+            })
+    }
+
+    /// `true` while the Omni Ruler's radial lines copy strokes (Symmetry on,
+    /// Perspective off, Radial copies).
+    pub(crate) fn ruler_symmetry(&self) -> bool {
+        Self::omni_sub(&self.toolbox)
+            .is_some_and(|sub| {
+                sub.omni_symmetry
+                    && !sub.omni_quad
+                    && !sub.omni_perspective
+                    && crate::rulers::CopyKind::from_index(sub.omni_copy_kind)
+                        == crate::rulers::CopyKind::Radial
+            })
+    }
+
     /// The Ruler tool pressed.
     pub(super) fn ruler_press(&mut self, press: &Press, sub: SubTool, cx: &mut AppletContext<'_>) {
         let Press {
@@ -97,8 +131,7 @@ impl SuePaint {
         sub: &SubTool,
         cx: &mut AppletContext<'_>,
     ) {
-        use crate::rulers::{self, Rulers, Special};
-        use std::f32::consts::FRAC_PI_2;
+        use crate::rulers::{self, Rulers};
         let Some(picture) = self.picture() else {
             return;
         };
@@ -116,29 +149,18 @@ impl SuePaint {
             .unwrap_or_else(|| dy.atan2(dx));
         let end = [from.x + angle.cos() * length, from.y + angle.sin() * length];
         let (key, text, label) = match sub.mode {
-            7 => {
-                if !dragged {
+            9 if sub.omni_quad => {
+                // Both sides need room, or the quad is only a line.
+                if dx.abs() < 4.0 || dy.abs() < 4.0 {
                     return;
                 }
-                let path = rulers::Path::figure([from.x, from.y], [to.x, to.y], sub.kind == 1);
-                let mut all = Rulers::of(&cx.world.arena, picture);
-                all.paths.push(path);
+                let current = Rulers::of(&cx.world.arena, picture).omni;
+                let omni =
+                    rulers::Omni::with_quad(current.as_ref(), [from.x, from.y], [to.x, to.y]);
                 (
-                    rulers::PATHS,
-                    all.text(rulers::PATHS),
-                    tr!("create-figure-ruler"),
-                )
-            }
-            2 => {
-                let special = match sub.kind {
-                    0 => Special::Parallel(if dragged { angle } else { 0.0 }),
-                    1 => Special::Radial([from.x, from.y]),
-                    _ => Special::Concentric([from.x, from.y]),
-                };
-                (
-                    rulers::SPECIAL,
-                    Some(special.to_text()),
-                    tr!("create-special-ruler"),
+                    rulers::OMNI,
+                    Some(omni.to_text()),
+                    tr!("create-omni-ruler"),
                 )
             }
             9 => {
@@ -157,7 +179,12 @@ impl SuePaint {
                         }
                     }
                 } else {
-                    rulers::Omni::with_free_stroke(current.as_ref(), stroke)
+                    rulers::Omni::with_free_stroke(
+                        current.as_ref(),
+                        stroke,
+                        sub.omni_copies,
+                        rulers::CopyKind::from_index(sub.omni_copy_kind),
+                    )
                 };
                 (
                     rulers::OMNI,
@@ -165,19 +192,7 @@ impl SuePaint {
                     tr!("create-omni-ruler"),
                 )
             }
-            _ => {
-                // Through where the drag began, along it (upright for a
-                // click).
-                let ruler = Rulers {
-                    symmetry: Some(([from.x, from.y], if dragged { angle } else { FRAC_PI_2 })),
-                    ..Rulers::default()
-                };
-                (
-                    rulers::SYMMETRY,
-                    ruler.text(rulers::SYMMETRY),
-                    tr!("create-symmetrical-ruler"),
-                )
-            }
+            _ => return,
         };
         let edit = rulers::edit_shown(&cx.world.arena, picture, key, text, &label);
         if self.apply_ruler(cx, edit, sub, &label)
@@ -189,10 +204,6 @@ impl SuePaint {
             } else {
                 doc.ruler_on = true;
             }
-        }
-        // One omni ruler is present: its settings popup opens under the pointer.
-        if sub.mode == 9 && self.omni_popup.is_none() {
-            self.omni_popup = Some(OmniPopup::default());
         }
     }
 

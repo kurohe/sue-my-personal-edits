@@ -173,11 +173,8 @@ sub	frame_border	Frame Border Division
 tool	Ruler	ruler	U
 group	Create ruler
 sub	ruler	Curve Ruler
-sub	ruler	Figure Ruler
 sub	ruler	Ruler Pen
-sub	ruler	Special Ruler
 sub	ruler	Omni Ruler
-sub	ruler	Symmetrical Ruler
 tool	Text	text	T
 group	Text
 sub	text	Text

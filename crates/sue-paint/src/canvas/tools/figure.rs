@@ -92,8 +92,9 @@ impl SuePaint {
 
     /// The rulers a Figure line follows on the current picture.
     fn figure_guides(&self, cx: &AppletContext<'_>) -> Guides {
+        let instancing = self.ruler_instancing();
         self.doc()
-            .map(|doc| Guides::of(&cx.world.arena, doc))
+            .map(|doc| Guides::of(&cx.world.arena, doc, instancing))
             .unwrap_or_default()
     }
 

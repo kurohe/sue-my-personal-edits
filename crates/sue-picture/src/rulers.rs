@@ -6,10 +6,14 @@
 //! again with it.
 //!
 //! A stroke follows them while snapping is on (Snap to Ruler for the
-//! curve, figure and pen rulers, Snap to Special Ruler for the special
-//! ones): once the pen has moved a little, the guide through where it
-//! began that runs most like the pen is chosen, and every point after is
-//! put on it.
+//! curve, figure, pen and omni rulers, Snap to Special Ruler for the
+//! special ones): once the pen has moved a little, the guide through where
+//! it began that runs most like the pen is chosen, and every point after is
+//! put on it. A free omni ruler's lines are instanced copies, and a stroke
+//! follows the one nearest where it begins.
+//!
+//! The Special Ruler is deprecated: it is no longer laid, but a picture
+//! that has one keeps it, drawn and followed as before.
 
 use sue_core::txn::SetProperty;
 use sue_core::{Arena, EntityId, Value};
@@ -17,9 +21,10 @@ use sue_core::{Arena, EntityId, Value};
 use crate::doc::Edit;
 
 mod omni;
-pub use omni::{Omni, Stage as OmniStage};
+pub use omni::{CopyKind, Instance as OmniInstance, MAX_COPIES, Omni};
 
-/// The special ruler ([`Special::to_text`]).
+/// The special ruler, deprecated: no longer laid, kept for pictures that
+/// have one ([`Special::to_text`]).
 pub const SPECIAL: &str = "ruler.special";
 /// The symmetrical ruler: its center and angle (radians), `x,y,angle`.
 pub const SYMMETRY: &str = "ruler.symmetry";
@@ -235,7 +240,7 @@ pub enum Special {
 }
 
 impl Special {
-    /// The kinds a Special Ruler sub tool lays, in order.
+    /// The kinds of special ruler, in order (for pictures that have one).
     pub const NAMES: [&str; 3] = ["Parallel line", "Radial line", "Concentric circle"];
 
     /// The ruler as text, for the picture.
@@ -485,6 +490,13 @@ impl Rulers {
             }
         }
         out
+    }
+
+    /// These rulers with a free omni ruler instanced as `copies` of `kind`.
+    #[must_use]
+    pub fn instanced(mut self, copies: u32, kind: CopyKind) -> Self {
+        self.omni = self.omni.map(|omni| omni.with_copies(copies, kind));
+        self
     }
 
     /// The text `key` holds for these rulers (`None` when there is none).
@@ -818,8 +830,9 @@ impl Snap {
 
     /// A stroke beginning at `start` following `rulers`: the curve, figure
     /// and pen rulers with `ruler` on when it starts within `reach` of one,
-    /// the special ones with `special` on. `None` when there is nothing to
-    /// follow.
+    /// then a free omni ruler's nearest instanced line, also with `ruler`
+    /// on; the special ones with `special` on. `None` when there is nothing
+    /// to follow.
     #[must_use]
     pub fn begin(
         rulers: &Rulers,
@@ -838,6 +851,39 @@ impl Snap {
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((path, _)) = near {
                 return Some(Self::On(Guide::Path(path.clone())));
+            }
+            // A quad: toward whichever vanishing point the pen heads for.
+            if let Some(omni) = &rulers.omni {
+                let mut guides: Vec<Guide> = omni
+                    .quad_directions(start)
+                    .into_iter()
+                    .map(|direction| Guide::Line {
+                        origin: start,
+                        direction,
+                    })
+                    .collect();
+                match guides.len() {
+                    0 => {}
+                    1 => return guides.pop().map(Self::On),
+                    _ => return Some(Self::Choosing { start, guides }),
+                }
+            }
+            // A free omni ruler's nearest line or circle, of its copies.
+            if let Some(omni) = &rulers.omni
+                && let Some(instance) = omni.nearest_instance(start)
+            {
+                let guide = match instance {
+                    OmniInstance::Line([a, b]) => unit([b[0] - a[0], b[1] - a[1]]).map(|direction| {
+                        Guide::Line {
+                            origin: a,
+                            direction,
+                        }
+                    }),
+                    OmniInstance::Circle { center, radius } => Some(Guide::Circle { center, radius }),
+                };
+                if let Some(guide) = guide {
+                    return Some(Self::On(guide));
+                }
             }
         }
         if !special {

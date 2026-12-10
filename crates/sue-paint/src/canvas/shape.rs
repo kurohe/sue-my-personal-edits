@@ -71,13 +71,19 @@ pub(crate) struct Guides {
 }
 
 impl Guides {
-    /// The rulers of `doc`'s picture, as the brush follows them.
-    pub(crate) fn of(arena: &Arena, doc: &Doc) -> Self {
+    /// The rulers of `doc`'s picture, as the brush follows them, with a free
+    /// omni ruler instanced as `instancing` says.
+    pub(crate) fn of(
+        arena: &Arena,
+        doc: &Doc,
+        instancing: (u32, crate::rulers::CopyKind),
+    ) -> Self {
         if !doc.show_rulers {
             return Self::default();
         }
         Self {
-            rulers: Rulers::seen(arena, doc.picture, doc.layer),
+            rulers: Rulers::seen(arena, doc.picture, doc.layer)
+                .instanced(instancing.0, instancing.1),
             ruler: doc.snap_ruler,
             special: doc.ruler_on && crate::commands::special_snaps(arena, doc.picture),
             reach: 24.0 / doc.view.zoom.max(0.01),
@@ -521,9 +527,10 @@ impl SuePaint {
         cx: &mut AppletContext<'_>,
     ) {
         let shift = self.modifiers.shift;
+        let instancing = self.ruler_instancing();
         let guides = self
             .doc()
-            .map(|doc| Guides::of(&cx.world.arena, doc))
+            .map(|doc| Guides::of(&cx.world.arena, doc, instancing))
             .unwrap_or_default();
         let shape = outline(sub, [from.x, from.y], [to.x, to.y], shift, &guides);
         let mut points = shape.points.clone();

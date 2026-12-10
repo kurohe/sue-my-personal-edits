@@ -584,14 +584,29 @@ impl<'h> Rows<'h> {
                         _ => false,
                     }
                 } else {
-                    sue_wm::ui::input::dropdown(("sue-paint-tool-list", id), chosen, options)
-                        .label(label)
-                        .enabled(enabled)
-                        .width(field_room(ui, theme))
-                        .show(ui, theme)
-                        .on_hover_text(label)
-                        .changed()
+                    drop_list(ui, theme, id, label, chosen, options, enabled)
                 }
+            })
+            .inner
+        })
+        .unwrap_or(false)
+    }
+
+    /// [`Self::choice`] always as a drop-down list.
+    pub(crate) fn dropdown(
+        &mut self,
+        ui: &mut Ui,
+        id: &str,
+        category: Category,
+        label: &str,
+        chosen: &mut usize,
+        options: &[String],
+    ) -> bool {
+        let width = self.label_width();
+        self.row(ui, id, category, |ui, theme, enabled| {
+            ui.horizontal(|ui| {
+                name_cell(ui, label, width, theme);
+                drop_list(ui, theme, id, label, chosen, options, enabled)
             })
             .inner
         })
@@ -656,6 +671,25 @@ pub(crate) fn field_room(ui: &Ui, theme: &Theme) -> f32 {
 /// How wide the names of a palette's rows are, so their controls line up.
 pub(crate) fn name_width(theme: &Theme) -> f32 {
     theme.space(Space::S9) * 2.0
+}
+
+/// The drop-down list of a row, after its name.
+fn drop_list(
+    ui: &mut Ui,
+    theme: &sue_wm::Theme,
+    id: &str,
+    label: &str,
+    chosen: &mut usize,
+    options: &[String],
+    enabled: bool,
+) -> bool {
+    sue_wm::ui::input::dropdown(("sue-paint-tool-list", id), chosen, options)
+        .label(label)
+        .enabled(enabled)
+        .width(field_room(ui, theme))
+        .show(ui, theme)
+        .on_hover_text(label)
+        .changed()
 }
 
 /// A row's name in the column the names share, `width` wide.

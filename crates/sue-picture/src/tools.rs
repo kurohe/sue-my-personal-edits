@@ -449,14 +449,8 @@ impl Tool {
             // Clip Studio Paint's Create ruler group, in its order.
             Self::Ruler => vec![
                 plain("Curve Ruler", 6),
-                plain("Figure Ruler", 7),
                 plain("Ruler Pen", 8),
-                plain("Special Ruler", 2),
                 plain("Omni Ruler", 9),
-                SubTool {
-                    lines: 2,
-                    ..plain("Symmetrical Ruler", 0)
-                },
             ],
             // Clip Studio Paint's Text: 48 pixel words, across; and words
             // along a curve drawn first.
@@ -848,14 +842,22 @@ pub struct SubTool {
     pub flick: bool,
     /// How different a color may be and still be filled or selected, 0 to 1.
     pub tolerance: f32,
-    /// A symmetrical ruler's number of lines, 1 to 32, counting the
-    /// mirrored ones as Clip Studio Paint does.
-    pub lines: u32,
-    /// A symmetrical ruler mirrors across its line (Line symmetry).
-    pub mirror: bool,
     /// The Omni Ruler lays a horizon and perspective lines (Perspective);
     /// off, it lays free lines with two ends each, as the figure ruler does.
     pub omni_perspective: bool,
+    /// The Omni Ruler's mode: on, a drag lays a quad whose corners are put
+    /// into perspective and predict the horizon (Quad perspective).
+    pub omni_quad: bool,
+    /// With Perspective off, how many instanced lines each free line is laid
+    /// as (Line copies), 1 to 32: a stroke then follows the nearest of them.
+    pub omni_copies: u32,
+    /// With Perspective off, how those copies are laid (Copy kind): the
+    /// index into `rulers::CopyKind::NAMES`.
+    pub omni_copy_kind: u8,
+    /// With Perspective off and Radial copies, strokes are copied through
+    /// every radial line (Symmetry),
+    /// and do not snap to the lines.
+    pub omni_symmetry: bool,
     /// The Omni Ruler's lines keep to 90 degrees (Snap to 90 degrees).
     pub omni_right_angle: bool,
     /// The Omni Ruler's lines show only between their two dots (Remove
@@ -893,9 +895,8 @@ pub struct SubTool {
     /// Its settings are locked: Tool Property shows them and changes
     /// nothing ([`Toolbox::settings_mut`]), and Reset leaves it.
     pub locked: bool,
-    /// What a ruler sub tool lays: the Special Ruler's kind
-    /// (`rulers::Special::NAMES`); for an eraser, how it erases vector
-    /// lines (`vector::Erase::NAMES`).
+    /// What a Curve Ruler lays (its kind); for an eraser, how it
+    /// erases vector lines (`vector::Erase::NAMES`).
     pub kind: u8,
     /// A Correct Line level, 1 to 5 (Pinch level, Simplify).
     pub level: u32,
@@ -1108,9 +1109,11 @@ impl SubTool {
             correction: 0,
             flick: false,
             tolerance: 0.0,
-            lines: 1,
-            mirror: true,
             omni_perspective: true,
+            omni_quad: false,
+            omni_copies: 1,
+            omni_copy_kind: 0,
+            omni_symmetry: false,
             omni_right_angle: false,
             omni_segment: false,
             gap: 0,

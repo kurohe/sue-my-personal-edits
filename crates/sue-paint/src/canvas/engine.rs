@@ -858,6 +858,8 @@ impl SuePaint {
         // where it shows (Edit Layers with Active Keyframes on, or a cel in
         // a keyed folder).
         self.stroke_warp = self.keyed_warp(&cx.world.arena);
+        let instancing = self.ruler_instancing();
+        let omni_symmetry = self.ruler_symmetry();
         let Some(doc) = self.docs.get(self.active) else {
             return false;
         };
@@ -895,8 +897,9 @@ impl SuePaint {
         let eraser = line_brush.preset.erase;
         let local = self.layer_point(pos, viewport, size, offset);
         // The picture's rulers, in the stroke's pixels.
-        let rulers = if doc.show_rulers {
+        let mut rulers = if doc.show_rulers {
             crate::rulers::Rulers::seen(arena, doc.picture, doc.layer)
+                .instanced(instancing.0, instancing.1)
                 .shifted([-(offset[0] as f32), -(offset[1] as f32)])
         } else {
             crate::rulers::Rulers::default()
@@ -908,20 +911,21 @@ impl SuePaint {
         let special =
             snapping && doc.ruler_on && crate::commands::special_snaps(arena, doc.picture);
         let mut transforms = vec![SAME];
-        if let Some((center, angle)) = rulers.symmetry.filter(|_| special)
-            && let Some(ruler) = self
-                .toolbox
-                .subs(Tool::Ruler)
-                .iter()
-                .find(|sub| sub.mode == 0)
+        // The omni ruler's radial lines with Symmetry on: a copy of the stroke
+        // through every line, and the stroke
+        // does not snap to them.
+        let axis = rulers
+            .omni
+            .as_ref()
+            .and_then(|omni| omni.symmetry_axis(local).map(|axis| (axis, omni.copies)));
+        if omni_symmetry
+            && doc.snap_ruler
+            && snapping
+            && transforms.len() == 1
+            && let Some(((center, angle), copies)) = axis
         {
-            // The symmetrical ruler: a copy through every line.
-            transforms = crate::brush::symmetry(
-                center,
-                angle,
-                crate::rulers::turns(ruler.lines, ruler.mirror),
-                ruler.mirror,
-            );
+            transforms = crate::brush::symmetry(center, angle, copies, true);
+            rulers.omni = None;
         }
         // A stroke that starts near a ruler goes onto it.
         let snap = Snap::begin(

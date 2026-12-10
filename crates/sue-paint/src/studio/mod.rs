@@ -357,15 +357,6 @@ pub(crate) enum Gesture {
         quad: crate::transform_ui::Quad,
         preview: Option<Box<crate::doc::Edit>>,
     },
-    /// Moving layers (one, or a folder's): each layer, where it was and
-    /// its position properties before.
-    // The Move tool lifts into the transform box now, so nothing builds
-    // this; the handlers in `canvas/tools/move.rs` are left for now.
-    #[allow(dead_code)]
-    Move {
-        layers: Vec<(EntityId, [i64; 2], [Option<Value>; 2])>,
-        start: Pos2,
-    },
     /// Picking colors while the button is down.
     Pick { mode: u8 },
     /// The Fill tool pressed and dragged: every area the drag crosses
@@ -631,8 +622,6 @@ pub struct SuePaint {
     pub(crate) dialog: Option<Dialog>,
     /// The color popup, while it is open.
     pub(crate) color_picking: Option<crate::dialogs::ColorPicking>,
-    /// The Omni Ruler's settings popup, while it is open.
-    pub(crate) omni_popup: Option<crate::dialogs::OmniPopup>,
     /// The last press on the Ruler tool and when it was: a press close by
     /// in time is the second of a double-click.
     pub(crate) last_ruler_click: Option<(std::time::Instant, egui::Pos2)>,
@@ -1035,7 +1024,6 @@ impl Default for SuePaint {
             menubar: MenuBar::new(),
             dialog: None,
             color_picking: None,
-            omni_popup: None,
             last_ruler_click: None,
             gesture: None,
             warp: None,

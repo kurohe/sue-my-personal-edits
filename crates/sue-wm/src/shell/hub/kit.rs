@@ -1,5 +1,5 @@
 //! The Hub's own pieces, drawn from the design system's tokens: the rail
-//! and the tab bar of places, the studio cards, the buttons of Your work
+//! and the tab bar of places, the studio cards
 //! and the headings of sections. Each answers the pointer with a fill
 //! that fades on the riced motion (and snaps when transitions are
 //! instant), darkens while pressed and draws the focus ring when the
@@ -11,7 +11,7 @@ use egui::{
 
 use crate::Theme;
 use crate::icons::{self, Icon, IconStyle};
-use crate::ui::{Density, Elevation, Radius, Space, TextRole, Tip, focus_ring, motion, tooltip};
+use crate::ui::{Density, Elevation, Radius, Space, TextRole, focus_ring, motion};
 
 /// The color `t` of the way from `from` to `to`.
 fn blend(from: Color32, to: Color32, t: f32) -> Color32 {
@@ -383,58 +383,6 @@ pub(super) fn studio_card(
     }
 }
 
-/// A button of Your work, `size` big: an icon on a badge, a name and a
-/// line under it (a count). `attention` draws the strong outline; `tip`
-/// is its tooltip (its name, its key when it has one, and a line of
-/// help), which a long press shows on a touch screen.
-pub(super) fn work_button(
-    ui: &mut Ui,
-    size: Vec2,
-    (icon, name, detail): (Icon, &str, &str),
-    attention: bool,
-    tip: &Tip<'_>,
-    salt: &str,
-    theme: &Theme,
-) -> Response {
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let response = ui.interact(
-        rect,
-        ui.scope_id().with(("sue-hub-work", salt)),
-        Sense::click(),
-    );
-    let fill = surface(ui, &response, theme.radius(Radius::Lg), attention, theme);
-    let pad = theme.space(Space::S5);
-    let side = (rect.height() - pad * 2.0).min(Density::of(ui).icon_button());
-    let badge_rect = Rect::from_min_size(
-        pos2(rect.left() + pad, rect.center().y - side / 2.0),
-        Vec2::splat(side),
-    );
-    badge(ui, badge_rect, icon, theme);
-    let painter = ui.painter();
-    let left = badge_rect.right() + theme.space(Space::S5);
-    let room = (rect.right() - pad - left).max(0.0);
-    let clip = Rect::from_min_max(pos2(left, rect.top()), pos2(left + room, rect.bottom()));
-    let text = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
-    // Each line ends in an ellipsis where the button ends, never cut.
-    let one_line = |text: &str, font: egui::FontId, color: Color32| {
-        let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, room);
-        job.wrap.max_rows = 1;
-        job.wrap.break_anywhere = true;
-        job.wrap.overflow_character = Some('\u{2026}');
-        painter.layout_job(job)
-    };
-    let title = one_line(name, theme.text_font(TextRole::Body), theme.text);
-    let soft = theme.text_muted_on(fill);
-    let line = one_line(detail, theme.text_font(TextRole::Caption), soft);
-    let block = title.size().y + theme.space(Space::S1) + line.size().y;
-    let top = rect.center().y - block / 2.0;
-    let below = top + title.size().y + theme.space(Space::S1);
-    text.galley(pos2(left, top), title, theme.text);
-    text.galley(pos2(left, below), line, soft);
-    focus_ring(ui, &response, theme.radius(Radius::Lg), theme);
-    tooltip(response, tip, theme)
-}
-
 /// A section's heading across `width`, with an optional quiet link at its
 /// right. Returns the link's response.
 pub(super) fn heading(
@@ -507,36 +455,4 @@ pub(super) fn grid(width: f32, least: f32, gap: f32) -> (usize, f32) {
     let columns = ((width + gap) / (least + gap)).floor().max(1.0) as usize;
     let each = ((width - gap * (columns - 1) as f32) / columns as f32).floor();
     (columns, each)
-}
-
-/// As [`grid`], for `count` cards: when they take more than one row, the
-/// rows are as even as they can be (five cards in four columns become
-/// three and two, never four and a lone one).
-pub(super) fn balanced_grid(width: f32, least: f32, gap: f32, count: usize) -> (usize, f32) {
-    let (most, _) = grid(width, least, gap);
-    let rows = count.max(1).div_ceil(most);
-    let columns = count.max(1).div_ceil(rows);
-    let each = ((width - gap * (columns - 1) as f32) / columns as f32).floor();
-    (columns, each)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{balanced_grid, grid};
-
-    #[test]
-    fn a_grid_of_buttons_never_leaves_one_alone_on_a_row() {
-        // Room for four: five become three and two.
-        let (four, _) = grid(1000.0, 200.0, 12.0);
-        assert_eq!(four, 4);
-        assert_eq!(balanced_grid(1000.0, 200.0, 12.0, 5).0, 3);
-        // What fits on one row stays on one row.
-        assert_eq!(balanced_grid(1000.0, 200.0, 12.0, 4).0, 4);
-        assert_eq!(balanced_grid(1300.0, 200.0, 12.0, 5).0, 5);
-        // Each column fills its share of the width.
-        let (columns, each) = balanced_grid(1000.0, 200.0, 12.0, 5);
-        assert!(
-            (each * columns as f32 + 12.0 * (columns - 1) as f32 - 1000.0).abs() <= columns as f32
-        );
-    }
 }

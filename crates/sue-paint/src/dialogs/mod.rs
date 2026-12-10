@@ -23,7 +23,6 @@ mod frame;
 mod lines_tones;
 mod modifiers;
 mod new;
-mod omni;
 mod pressure;
 mod register;
 mod settings;
@@ -71,7 +70,6 @@ pub(crate) use modifiers::ModifiersDialog;
 #[cfg(test)]
 pub(crate) use new::SIZES;
 pub(crate) use new::{CanvasPreset, NEW_PRESET_TARGET, NewDialog, Project, new_presets};
-pub(crate) use omni::OmniPopup;
 pub(crate) use pressure::{DEFAULT_PEN_PRESSURE, PEN_PRESSURE, PressureDialog};
 #[cfg(test)]
 pub(crate) use settings::GESTURES;
@@ -491,7 +489,6 @@ impl SuePaint {
     ) {
         self.save_ask_ui(ctx, cx, theme);
         self.color_popup_ui(ctx, cx, theme);
-        self.omni_popup_ui(ctx, cx, theme);
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };

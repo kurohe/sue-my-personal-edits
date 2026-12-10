@@ -36,6 +36,8 @@ impl SuePaint {
             return;
         }
         let painter = ui.painter().with_clip_rect(viewport);
+        // Read before the document is borrowed mutably below.
+        let instancing = self.ruler_instancing();
         let Some(doc) = self.docs.get_mut(self.active) else {
             return;
         };
@@ -183,7 +185,7 @@ impl SuePaint {
             }
         }
         // The Figure tool's shapes and lines under way (canvas/shape.rs).
-        let guides = super::shape::Guides::of(&cx.world.arena, doc);
+        let guides = super::shape::Guides::of(&cx.world.arena, doc, instancing);
         let figure = super::shape::Preview {
             painter: &painter,
             screen: &screen,
@@ -247,10 +249,10 @@ impl SuePaint {
                                 && sub.mode == crate::comic::THOUGHT_TAIL)
                             || tool == &Tool::Ruler =>
                     {
-                        // A ruler (not the figure ruler) keeps to its
+                        // A ruler keeps to its
                         // Step of angle, or Shift's 45 degrees, as it
                         // will be laid (canvas/tools/ruler.rs).
-                        let end = if tool == &Tool::Ruler && sub.mode != 7 {
+                        let end = if tool == &Tool::Ruler {
                             super::shape::line_constrained(
                                 [from.x, from.y],
                                 [to.x, to.y],
@@ -264,7 +266,13 @@ impl SuePaint {
                         } else {
                             [to.x, to.y]
                         };
-                        painter.line_segment([screen([from.x, from.y]), screen(end)], outline);
+                        if tool == &Tool::Ruler && sub.mode == 9 && sub.omni_quad {
+                            let box_ = [[from.x, from.y], [to.x, from.y], [to.x, to.y], [from.x, to.y]];
+                            let box_ = box_.into_iter().map(screen).collect();
+                            painter.add(Shape::closed_line(box_, outline));
+                        } else {
+                            painter.line_segment([screen([from.x, from.y]), screen(end)], outline);
+                        }
                     }
                     _ if (tool == &Tool::Select && sub.mode == 1)
                         || (tool == &Tool::Figure
@@ -432,19 +440,10 @@ impl SuePaint {
             }
         }
         if doc.show_rulers {
-            let turns = self
-                .toolbox
-                .subs(Tool::Ruler)
-                .iter()
-                .find(|sub| sub.mode == 0)
-                .map_or(1, |sub| crate::rulers::turns(sub.lines, sub.mirror));
-            let segments = self
-                .toolbox
-                .subs(Tool::Ruler)
-                .iter()
-                .find(|sub| sub.mode == 9)
-                .is_some_and(|sub| sub.omni_segment && !sub.omni_perspective);
-            let rulers = crate::rulers::Rulers::seen(&cx.world.arena, doc.picture, doc.layer);
+            let segments = Self::omni_sub(&self.toolbox)
+                .is_some_and(|sub| sub.omni_segment && (sub.omni_quad || !sub.omni_perspective));
+            let rulers = crate::rulers::Rulers::seen(&cx.world.arena, doc.picture, doc.layer)
+                .instanced(instancing.0, instancing.1);
             ruler_overlay(
                 &painter,
                 &rulers,
@@ -453,7 +452,6 @@ impl SuePaint {
                     doc.snap_ruler,
                 ],
                 segments,
-                turns,
                 size,
                 view.zoom,
                 &screen,
@@ -787,7 +785,6 @@ fn ruler_overlay(
     rulers: &crate::rulers::Rulers,
     snapping: [bool; 2],
     segments: bool,
-    turns: u32,
     size: [u32; 2],
     zoom: f32,
     screen: &dyn Fn([f32; 2]) -> Pos2,
@@ -819,42 +816,42 @@ fn ruler_overlay(
             stroke,
         );
     };
-    if let Some((center, angle)) = rulers.symmetry {
-        let turns = turns.max(1);
-        for line in 0..turns {
-            let theta = angle + line as f32 * std::f32::consts::PI / turns as f32;
-            let (dx, dy) = (theta.cos() * reach, theta.sin() * reach);
-            let ends = [
-                screen([center[0] - dx, center[1] - dy]),
-                screen([center[0] + dx, center[1] + dy]),
-            ];
-            painter.add(Shape::dashed_line(
-                &ends,
-                Stroke::new(marks::firm(theme), special),
-                8.0,
-                5.0,
-            ));
+    // A whole line through two different points.
+    let through = |a: [f32; 2], b: [f32; 2], stroke: Stroke| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let length = dx.hypot(dy);
+        if length > 0.0 {
+            across(a, [dx / length, dy / length], stroke);
         }
-        painter.circle_stroke(
-            screen(center),
-            marks::ring_small(theme),
-            Stroke::new(marks::firm(theme), special),
-        );
-    }
+    };
     if let Some(omni) = &rulers.omni {
-        // Each line runs right across, unless only its segment shows.
-        for [a, b] in &omni.lines {
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let length = dx.hypot(dy);
-            if length > 0.0 {
-                if segments {
-                    // Only between its two dots, no extension past them.
-                    painter.line_segment(
-                        [screen(*a), screen(*b)],
-                        Stroke::new(marks::firm(theme), linear),
+        // Each line runs right across, unless only its segment shows. A free
+        // ruler's copies are drawn too, the lines and circles strokes follow.
+        for instance in omni.instances() {
+            match instance {
+                crate::rulers::OmniInstance::Line([a, b]) => {
+                    let stroke = Stroke::new(marks::firm(theme), linear);
+                    if segments {
+                        // Only between its two dots, no extension past them.
+                        painter.line_segment([screen(a), screen(b)], stroke);
+                    } else {
+                        through(a, b, stroke);
+                    }
+                }
+                crate::rulers::OmniInstance::Circle { center, radius } => {
+                    painter.circle_stroke(
+                        screen(center),
+                        radius * zoom,
+                        Stroke::new(marks::hair(theme), linear),
                     );
-                } else {
-                    across(*a, [dx / length, dy / length], Stroke::new(marks::firm(theme), linear));
+                }
+            }
+        }
+        for quad in omni.quads() {
+            if let Some([a, b]) = quad.predicted_horizon() {
+                through(a, b, Stroke::new(marks::firm(theme), special));
+                for point in quad.vanishing_points().into_iter().flatten() {
+                    painter.circle_filled(screen(point), marks::speck_mid(theme), special);
                 }
             }
         }
