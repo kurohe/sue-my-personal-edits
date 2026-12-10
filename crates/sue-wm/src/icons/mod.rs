@@ -923,6 +923,9 @@ icons! {
     /// A frame with a solid round shape in it: a layer mask, which hides what lies outside the
     /// shape.
     LayerMask = "layer-mask" => PLACEHOLDER,
+    /// A dashed frame around a solid round shape: a selection layer, which takes what it covers
+    /// from the layers below to move or warp.
+    LayerSelection = "layer-selection" => PLACEHOLDER,
     /// A layer mask with a plus at its lower right corner: a new layer mask.
     LayerMaskNew = "layer-mask-new" => PLACEHOLDER,
     /// A layer mask with a check at its lower right corner: the mask is applied to the layer for

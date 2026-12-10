@@ -4052,6 +4052,11 @@ layer-mode-reference = Reference
 layer-mode-now = Layer type: { $mode }
 set-layer-mode = Set Layer Type: { $mode }
 layer-mode-mask = Mask
+layer-mode-selection = Selection
+set-as-selection-layer = Set as Selection Layer
+unset-selection-layer = Unset Selection Layer
+selection-shape = Selection shape
+selection-absorbed = Taken by selection
 
 # Omni Ruler
 create-omni-ruler = Create Omni Ruler

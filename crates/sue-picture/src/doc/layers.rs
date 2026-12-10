@@ -334,7 +334,7 @@ pub fn merge_down(
     if !super::picked::merges_plainly(arena, layer) {
         // A folder, or a layer with a mask or effects: baked.
         let edit = super::picked::merge_down_baked(arena, picture, layer, below.id)?;
-        return Ok((edit, below.id));
+        return Ok((forget_absorbed(arena, layer, edit), below.id));
     }
     let upper = raster(arena, layer).ok_or(tr!("only-raster-layers-merge"))?;
     let lower = raster(arena, below.id).ok_or(tr!("only-raster-layers-merge"))?;
@@ -348,7 +348,19 @@ pub fn merge_down(
     {
         edit = edit.then(RasterEdit::new(below.id, tr!("merge-2"), vec![patch]));
     }
-    Ok((edit.then(DespawnEntity::new(layer)), below.id))
+    Ok((
+        forget_absorbed(arena, layer, edit.then(DespawnEntity::new(layer))),
+        below.id,
+    ))
+}
+
+/// `edit` and, if `layer` is a selection layer, the pieces it kept: merged
+/// down, what it took stays taken (the edited pixels are kept).
+fn forget_absorbed(arena: &Arena, layer: EntityId, mut edit: Edit) -> Edit {
+    for piece in super::absorbed_of(arena, layer) {
+        edit = edit.then(DespawnEntity::new(piece));
+    }
+    edit
 }
 
 /// Transfer To Lower Layer: `layer`'s pixels are laid onto the raster

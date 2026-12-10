@@ -126,6 +126,7 @@ fn source(icon: Icon, style: IconStyle) -> &'static str {
         (Icon::LayerMaskApply, IconStyle::Line) => include_str!("../../assets/tabler/layer-mask-apply.svg"),
         (Icon::LayerMaskNew, IconStyle::Line) => include_str!("../../assets/tabler/layer-mask-new.svg"),
         (Icon::LayerMask, IconStyle::Line) => include_str!("../../assets/tabler/layer-mask.svg"),
+        (Icon::LayerSelection, IconStyle::Line) => include_str!("../../assets/tabler/layer-selection.svg"),
         (Icon::LayerMergeDown, IconStyle::Line) => include_str!("../../assets/tabler/layer-merge-down.svg"),
         (Icon::LayerNewFolder, IconStyle::Line) => include_str!("../../assets/tabler/layer-new-folder.svg"),
         (Icon::LayerNewVector, IconStyle::Line) => include_str!("../../assets/tabler/layer-new-vector.svg"),

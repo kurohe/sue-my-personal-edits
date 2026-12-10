@@ -17,6 +17,7 @@ mod masks;
 mod order;
 mod palette;
 mod picked;
+mod selecting;
 #[cfg(test)]
 mod picked_tests;
 
@@ -41,6 +42,7 @@ pub use layers::{
     duplicate, is_masking, is_reference, landed, merge_down, merge_layers, merge_visible,
     new_correction, transfer_down,
 };
+pub use selecting::{ABSORBED, ABSORBED_CLASS, SELECTING, absorb, absorbed_of, is_selecting, release};
 pub use lines_tones::{LinesAndTones, lines_and_tones};
 pub use masks::{
     MASK, MASK_CLASS, MASK_LINKED, MASK_ON, apply_mask, cover, delete_mask, mask_linked, mask_of,
@@ -306,6 +308,10 @@ pub fn label(key: &str, value: &Value) -> String {
         MASK_LINKED => pick(&tr!("link-mask-to-layer"), &tr!("unlink-mask-from-layer")),
         crate::effects::EXPRESSION | crate::effects::THRESHOLD => tr!("expression-color"),
         MASKING => pick(&tr!("set-as-mask-layer"), &tr!("unset-mask-layer")),
+        SELECTING => pick(
+            &tr!("set-as-selection-layer"),
+            &tr!("unset-selection-layer"),
+        ),
         REFERENCE => pick(
             &tr!("set-as-reference-layer"),
             &tr!("unset-reference-layer"),

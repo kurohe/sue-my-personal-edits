@@ -95,6 +95,10 @@ pub fn delete_layers(arena: &Arena, picture: EntityId, ids: &[EntityId]) -> Resu
     });
     // The top first, so undo puts them back from the bottom.
     for id in gone.iter().rev() {
+        // A selection layer gives back what it took first.
+        if let Some(release) = super::release(arena, *id) {
+            edit = edit.then(release);
+        }
         for attached in attached(arena, *id) {
             edit = edit.then(DespawnEntity::new(attached));
         }

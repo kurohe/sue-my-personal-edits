@@ -103,13 +103,24 @@ enum LayerMode {
     Reference,
     /// The layer's pixels mask the layers below it in its folder.
     Mask,
+    /// The layer takes what its pixels cover from the layers below it in
+    /// its folder, to move, warp or paint; leaving the mode gives it back.
+    Selection,
 }
 
 impl LayerMode {
-    const ALL: [Self; 4] = [Self::Normal, Self::Draft, Self::Reference, Self::Mask];
+    const ALL: [Self; 5] = [
+        Self::Normal,
+        Self::Draft,
+        Self::Reference,
+        Self::Mask,
+        Self::Selection,
+    ];
 
     fn of(arena: &sue_core::Arena, info: &doc::LayerInfo) -> Self {
-        if doc::is_masking(arena, info.id) {
+        if doc::is_selecting(arena, info.id) {
+            Self::Selection
+        } else if doc::is_masking(arena, info.id) {
             Self::Mask
         } else if doc::is_reference(arena, info.id) {
             Self::Reference
@@ -126,6 +137,7 @@ impl LayerMode {
             Self::Draft => "draft",
             Self::Reference => "reference",
             Self::Mask => "mask",
+            Self::Selection => "selection",
         }
     }
 
@@ -135,6 +147,7 @@ impl LayerMode {
             Self::Draft => WmIcon::LayerDraft,
             Self::Reference => WmIcon::LayerReference,
             Self::Mask => WmIcon::LayerMask,
+            Self::Selection => WmIcon::LayerSelection,
         }
     }
 
@@ -144,13 +157,15 @@ impl LayerMode {
             Self::Draft => tr!("layer-mode-draft"),
             Self::Reference => tr!("layer-mode-reference"),
             Self::Mask => tr!("layer-mode-mask"),
+            Self::Selection => tr!("layer-mode-selection"),
         }
     }
 
     /// Whether the layer can be in this mode: only a layer of pixels can
-    /// be a mask.
+    /// be a mask or a selection.
     fn fits(self, info: &doc::LayerInfo, is_folder: bool) -> bool {
-        self != Self::Mask || (!is_folder && info.kind == LayerKind::Raster)
+        !matches!(self, Self::Mask | Self::Selection)
+            || (!is_folder && info.kind == LayerKind::Raster)
     }
 
     /// The edit that makes every layer of `ids` this mode (the other two
@@ -173,6 +188,21 @@ impl LayerMode {
                     .unwrap_or(false);
                 if now != wanted {
                     edit = edit.then(SetProperty::new(*id, key, wanted));
+                    changed = true;
+                }
+            }
+            // Selection takes pixels from the layers below and gives them
+            // back on leaving; only one layer at a time takes, so two
+            // selection layers never cut the same pixels in one step.
+            let selecting = doc::is_selecting(arena, *id);
+            if selecting && self != Self::Selection {
+                if let Some(release) = doc::release(arena, *id) {
+                    edit = edit.then(release);
+                    changed = true;
+                }
+            } else if !selecting && self == Self::Selection && *id == ids[0] {
+                if let Ok(absorb) = doc::absorb(arena, *id) {
+                    edit = edit.then(absorb);
                     changed = true;
                 }
             }
@@ -1707,8 +1737,21 @@ impl SuePaint {
             } else {
                 vec![id]
             };
-            if let Some(edit) = mode.edit(&cx.world.arena, &ids) {
-                Self::apply(cx, edit);
+            if let Some(edit) = mode.edit(&cx.world.arena, &ids)
+                && Self::apply(cx, edit)
+                && mode == LayerMode::Selection
+            {
+                // What it took goes on a mesh at once, as Mesh
+                // Transformation does, to bend; any other tool (Liquify,
+                // Move, a brush) works on it as on any layer.
+                if let Some(doc) = self.doc_mut() {
+                    doc.layer = Some(ids[0]);
+                    doc.picked.clear();
+                }
+                self.start_transform_in(cx, crate::transform_ui::Mode::ScaleRotate, true);
+                if self.transform.is_some() {
+                    cx.notify(tr!("mesh-transformation-drag-points-bend-layer"));
+                }
             }
         }
         // An eye pressed, and the eyes the press is held over: each
