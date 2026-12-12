@@ -25,8 +25,8 @@ pub use convert::{
     fitted, flip_canvas, rasterize, resample, resize_canvas, resize_rgba, rotate_canvas, vectorize,
 };
 pub use folders::{
-    MEMBER, OPEN, delete_folder, folder_blend, folder_of, folders_around, is_folder, is_open,
-    members, new_folder, set_folder,
+    HIDDEN_GROUP, MEMBER, OPEN, delete_folder, folder_blend, folder_of, folders_around,
+    is_folder, is_hidden_group, is_open, members, new_folder, set_folder,
 };
 pub use kinds::{
     FILL_COLOR, FILL_LAYER, GRADIENT_ASPECT, GRADIENT_EDGE, GRADIENT_END, GRADIENT_FROM_X,
@@ -42,7 +42,10 @@ pub use layers::{
     duplicate, is_masking, is_reference, landed, merge_down, merge_layers, merge_visible,
     new_correction, transfer_down,
 };
-pub use selecting::{ABSORBED, ABSORBED_CLASS, SELECTING, absorb, absorbed_of, is_selecting, release};
+pub use selecting::{
+    ABSORBED, ABSORBED_CLASS, SELECTING, absorb, absorbed_of, confirm_selection, is_selecting,
+    release,
+};
 pub use lines_tones::{LinesAndTones, lines_and_tones};
 pub use masks::{
     MASK, MASK_CLASS, MASK_LINKED, MASK_ON, apply_mask, cover, delete_mask, mask_linked, mask_of,

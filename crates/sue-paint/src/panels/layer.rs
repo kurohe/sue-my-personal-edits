@@ -787,6 +787,11 @@ impl SuePaint {
                 for info in stack.iter().rev() {
                     let arena = &cx.world.arena;
                     let around = doc::folders_around(arena, info.id);
+                    // A folder Confirm selection made: not listed, its
+                    // layers show in its place.
+                    if doc::is_hidden_group(arena, info.id) {
+                        continue;
+                    }
                     // Searching shows every match, wherever it is; else
                     // layers in a closed folder stay out of sight.
                     if let Some(search) = &search {
@@ -797,7 +802,14 @@ impl SuePaint {
                         continue;
                     }
                     shown += 1;
-                    let depth = if search.is_some() { 0 } else { around.len() };
+                    let depth = if search.is_some() {
+                        0
+                    } else {
+                        around
+                            .iter()
+                            .filter(|folder| !doc::is_hidden_group(arena, **folder))
+                            .count()
+                    };
                     // On touch screens a drag scrolls the list instead.
                     let (full, response) = ui.allocate_exact_size(
                         egui::Vec2::new(ui.available_width(), metrics.row),
@@ -1912,6 +1924,7 @@ impl SuePaint {
             .filter(SearchLayer::is_active);
         let shown: Vec<EntityId> = stack
             .iter()
+            .filter(|info| !doc::is_hidden_group(arena, info.id))
             .filter(|info| match &search {
                 Some(search) => search.matches(arena, info.id),
                 None => doc::folders_around(arena, info.id)

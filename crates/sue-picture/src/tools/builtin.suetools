@@ -21,13 +21,7 @@ group	Move Layer
 sub	move_layer	Move Layer
 tool	Selection	selection	M
 group	Selection Area
-sub	selection	Rectangle
-sub	selection	Ellipse
-sub	selection	Lasso
-sub	selection	Polyline
-sub	selection	Selection pen
-sub	selection	Erase selection
-sub	selection	Shrink selection
+sub	selection	Selection
 tool	Auto Select	auto_select	W
 group	Auto Select
 sub	auto_select	Refer Only Editing Layer

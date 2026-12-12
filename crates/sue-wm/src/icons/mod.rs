@@ -835,6 +835,20 @@ icons! {
     /// A circle in front of a square, the square showing behind it at
     /// the top left. The tool that draws lines and shapes.
     ToolFigure = "tool-figure" => PLACEHOLDER,
+    /// A small square at the top left and a ring below it to the right,
+    /// with a short slanted line rising between them to the top right:
+    /// the plain shapes and lines the figure tool draws straight onto
+    /// the canvas. The direct draw tool.
+    ToolDirectDraw = "tool-direct-draw" => PLACEHOLDER,
+    /// Eight short rays round an empty middle, the four upright ones
+    /// long and the four slanted ones short: lines that crowd in on one
+    /// point, as a comic draws a shock or a shout. The saturated line
+    /// tool.
+    ToolSaturatedLine = "tool-saturated-line" => PLACEHOLDER,
+    /// Four straight bars lying one above another, of different lengths
+    /// and set off to either side, as the streaks behind something that
+    /// moves fast. The speed line tool.
+    ToolSpeedLine = "tool-speed-line" => PLACEHOLDER,
     /// A page of a comic cut into three panels: a slanted gutter across
     /// it and an upright one below. The tool that draws panel frames.
     ToolFrame = "tool-frame" => PLACEHOLDER,

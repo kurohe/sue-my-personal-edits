@@ -50,7 +50,6 @@ impl SuePaint {
         let Press {
             pos,
             p,
-            op,
             viewport,
             size,
             ..
@@ -113,7 +112,6 @@ impl SuePaint {
                     self.gesture = Some(Gesture::Shape {
                         tool,
                         sub: Box::new(sub),
-                        op,
                         from: p,
                         to: p,
                     });

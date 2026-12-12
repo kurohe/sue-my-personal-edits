@@ -5,10 +5,6 @@
 
 use sue_core::RasterTile2D;
 
-/// The Selection area tool's Shrink selection sub tool's mode: a lasso
-/// whose selection shrinks to what is drawn inside it.
-pub const SHRINK_SELECTION: u8 = 6;
-
 /// The shape a selection or figure drag keeps (Clip Studio Paint's
 /// Aspect).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -73,63 +69,6 @@ impl Aspect {
             from[1] + sign(dy) * rh * scale,
         ]
     }
-}
-
-/// Shrink selection: of the area `inside` (one byte a pixel, a lasso's
-/// inside) only what is drawn in it, by `reference` (straight RGBA8
-/// picture pixels of `size`): the clear pixels joined to the lasso's rim
-/// fall away, so the selection hugs the drawing's outline and keeps the
-/// clear holes the drawing closes in.
-#[must_use]
-pub fn shrink_to_drawn(inside: &[u8], reference: &[u8], size: [u32; 2]) -> Vec<u8> {
-    let [width, height] = size;
-    let count = width as usize * height as usize;
-    if inside.len() < count || reference.len() < count * 4 {
-        return vec![0; count];
-    }
-    let clear = |index: usize| reference[index * 4 + 3] < 8;
-    let mut outside = vec![false; count];
-    let mut stack: Vec<usize> = Vec::new();
-    // Clear pixels inside that touch the outside (or the picture's edge).
-    for index in 0..count {
-        if inside[index] == 0 || !clear(index) {
-            continue;
-        }
-        let (x, y) = (index % width as usize, index / width as usize);
-        let rim = x == 0
-            || y == 0
-            || x + 1 == width as usize
-            || y + 1 == height as usize
-            || inside[index - 1] == 0
-            || inside[index + 1] == 0
-            || inside[index - width as usize] == 0
-            || inside[index + width as usize] == 0;
-        if rim {
-            stack.push(index);
-        }
-    }
-    while let Some(index) = stack.pop() {
-        if outside[index] || inside[index] == 0 || !clear(index) {
-            continue;
-        }
-        outside[index] = true;
-        let (x, y) = (index % width as usize, index / width as usize);
-        if x > 0 {
-            stack.push(index - 1);
-        }
-        if x + 1 < width as usize {
-            stack.push(index + 1);
-        }
-        if y > 0 {
-            stack.push(index - width as usize);
-        }
-        if y + 1 < height as usize {
-            stack.push(index + width as usize);
-        }
-    }
-    (0..count)
-        .map(|index| if outside[index] { 0 } else { inside[index] })
-        .collect()
 }
 
 /// How a new shape combines with the selection.
@@ -391,50 +330,6 @@ impl Selection {
         }
     }
 
-    /// Paints a dab of the Selection pen into the selection, or out of it
-    /// (Erase selection): full in the middle as far out as the share
-    /// `hardness` of `radius` says, then falling off softly to the rim,
-    /// and at most the share `density` selected (both 0 to 1). A hard dab
-    /// at full density is [`Self::disc`].
-    pub fn dab(&mut self, center: [f32; 2], radius: f32, hardness: f32, density: f32, add: bool) {
-        let hardness = hardness.clamp(0.0, 1.0);
-        let density = density.clamp(0.0, 1.0);
-        if hardness >= 1.0 && density >= 1.0 {
-            self.disc(center, radius, add);
-            return;
-        }
-        let reach = radius + 1.0;
-        let clamp = |value: f32, top: u32| (value.max(0.0) as u32).min(top);
-        let (x0, x1) = (
-            clamp(center[0] - reach, self.width),
-            clamp(center[0] + reach + 1.0, self.width),
-        );
-        let (y0, y1) = (
-            clamp(center[1] - reach, self.height),
-            clamp(center[1] + reach + 1.0, self.height),
-        );
-        let inner = radius * hardness;
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let away = (x as f32 + 0.5 - center[0]).hypot(y as f32 + 0.5 - center[1]);
-                let edge = (radius - away + 0.5).clamp(0.0, 1.0);
-                let fall = if away <= inner {
-                    1.0
-                } else {
-                    let t = ((away - inner) / (radius - inner).max(0.5)).clamp(0.0, 1.0);
-                    1.0 - t * t * (3.0 - 2.0 * t)
-                };
-                let cover = (edge * fall * density * 255.0).round() as u8;
-                let at = (y * self.width + x) as usize;
-                self.mask[at] = if add {
-                    self.mask[at].max(cover)
-                } else {
-                    ((u16::from(self.mask[at]) * (255 - u16::from(cover)) + 127) / 255) as u8
-                };
-            }
-        }
-    }
-
     /// The pixels of `pixels` (RGBA8, `width` by `height`) within
     /// `tolerance` (0 to 1) of `color` (Select Color Gamut).
     #[must_use]
@@ -658,27 +553,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_soft_dab_is_full_in_its_middle_and_never_past_its_density() {
-        let mut soft = Selection::new(40, 40);
-        soft.dab([20.0, 20.0], 10.0, 0.2, 0.5, true);
-        let at = |s: &Selection, x: u32| s.mask()[(20 * 40 + x) as usize];
-        assert_eq!(at(&soft, 20), 128, "half selected in the middle");
-        assert!(
-            at(&soft, 27) > 0 && at(&soft, 27) < at(&soft, 22),
-            "falls off"
-        );
-        assert_eq!(at(&soft, 31), 0, "nothing past the rim");
-        // Laid again it stays at its density.
-        soft.dab([20.0, 20.0], 10.0, 0.2, 0.5, true);
-        assert_eq!(at(&soft, 20), 128);
-        let mut hard = Selection::new(40, 40);
-        hard.dab([20.0, 20.0], 10.0, 1.0, 1.0, true);
-        let mut disc = Selection::new(40, 40);
-        disc.disc([20.0, 20.0], 10.0, true);
-        assert_eq!(hard.mask(), disc.mask());
-    }
-
-    #[test]
     fn selections_grow_shrink_soften_paint_and_pick_colors() {
         let mut square = Selection::new(40, 40);
         square.rect([10, 10, 30, 30], Op::Replace);
@@ -812,35 +686,4 @@ mod tests {
         assert_eq!(Aspect::from_id("round"), None);
     }
 
-    #[test]
-    fn shrink_selection_hugs_what_is_drawn_inside_the_lasso() {
-        // A 30 by 30 picture with a drawn ring from 10 to 19 (a clear hole
-        // in it) and a dot outside the lasso.
-        let size = [30_u32, 30_u32];
-        let mut reference = vec![0_u8; 30 * 30 * 4];
-        for y in 10..20_usize {
-            for x in 10..20_usize {
-                let hole = (13..17).contains(&x) && (13..17).contains(&y);
-                if !hole {
-                    reference[(y * 30 + x) * 4 + 3] = 255;
-                }
-            }
-        }
-        reference[(2 * 30 + 2) * 4 + 3] = 255;
-        let mut lasso = Selection::new(30, 30);
-        lasso.polygon(
-            &[[5.0, 5.0], [25.0, 5.0], [25.0, 25.0], [5.0, 25.0]],
-            Op::Replace,
-        );
-        let shrunk = shrink_to_drawn(lasso.mask(), &reference, size);
-        let at = |x: usize, y: usize| shrunk[y * 30 + x];
-        assert_eq!(at(10, 10), 255, "the drawing");
-        assert_eq!(at(14, 14), 255, "a hole it closes in stays");
-        assert_eq!(at(7, 7), 0, "clear around it falls away");
-        assert_eq!(at(2, 2), 0, "outside the lasso stays out");
-        assert_eq!(shrunk.iter().filter(|value| **value != 0).count(), 100);
-        // A lasso round nothing drawn selects nothing.
-        let empty = shrink_to_drawn(lasso.mask(), &vec![0; 30 * 30 * 4], size);
-        assert!(empty.iter().all(|value| *value == 0));
-    }
 }

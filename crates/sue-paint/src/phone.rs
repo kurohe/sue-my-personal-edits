@@ -201,11 +201,8 @@ impl SuePaint {
                 .iter()
                 .enumerate()
                 .map(|(at, slot)| {
-                    let icon = if crate::panels::slot_is_liquify(slot) {
-                        Icon::ToolLiquify
-                    } else {
-                        tool_glyph(slot.kind)
-                    };
+                    let icon = crate::panels::slot_special_icon(slot)
+                        .unwrap_or_else(|| tool_glyph(slot.kind));
                     let name = crate::localize(&slot.name);
                     (icon, name, slot.kind.available(), at == current, Ok(at))
                 })

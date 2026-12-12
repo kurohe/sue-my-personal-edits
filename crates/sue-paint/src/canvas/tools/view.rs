@@ -89,7 +89,6 @@ impl SuePaint {
             Gesture::Shape {
                 tool: Tool::Zoom,
                 sub: Box::new(sub),
-                op: self.select_op,
                 from: p,
                 to: p,
             }

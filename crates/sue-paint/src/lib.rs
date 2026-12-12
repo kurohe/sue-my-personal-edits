@@ -261,10 +261,9 @@ mod language_tests {
                 .map(|template| template.name.clone())
                 .filter(|name| !name.is_empty()),
         );
-        let tables: [&[&str]; 7] = [
+        let tables: [&[&str]; 6] = [
             &crate::anim::Onion::MODES,
             &crate::vector::Erase::NAMES,
-            &crate::rulers::Special::NAMES,
             &crate::correct::Widen::NAMES,
             &crate::effects::EXPRESSIONS,
             &crate::three::STYLES,

@@ -161,36 +161,6 @@ pub(crate) fn twist_of(q: Quat, axis: [f32; 3]) -> (f32, f32) {
     (twist, dot(swung, axis).clamp(-1.0, 1.0).acos())
 }
 
-/// Where each point is along each of the twisting parts it follows (0
-/// at the joint, 1 at the bone's end; 0 for the other joints).
-#[allow(dead_code)]
-pub(crate) fn along(
-    points: &[[f32; 3]],
-    skin: &[[(u16, f32); 4]],
-    ends: &[[[f32; 3]; 2]],
-    twists: &[Twist],
-) -> Vec<[f32; 4]> {
-    if twists.is_empty() {
-        return Vec::new();
-    }
-    points
-        .iter()
-        .zip(skin)
-        .map(|(p, skin)| {
-            skin.map(|(joint, weight)| {
-                let joint = usize::from(joint);
-                if weight <= 0.0 || !twists.iter().any(|twist| twist.joint == joint) {
-                    return 0.0;
-                }
-                let [head, tail] = ends[joint];
-                let bone = [0, 1, 2].map(|axis| tail[axis] - head[axis]);
-                let from = [0, 1, 2].map(|axis| p[axis] - head[axis]);
-                (dot(from, bone) / dot(bone, bone).max(1e-12)).clamp(0.0, 1.0)
-            })
-        })
-        .collect()
-}
-
 /// A twisting part for a pose: the bone's direction and the joint's
 /// place as modeled, where the joint is now, and the twist at its two
 /// ends (radians).

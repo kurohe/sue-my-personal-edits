@@ -817,7 +817,6 @@ pub fn menus() -> Vec<Menu> {
                         item("layer.ruler.show"),
                         item("layer.ruler.link_layer"),
                         SEP,
-                        item("layer.ruler.circle"),
                         SEP,
                         item("layer.frame.divide_equally"),
                         item("layer.frame.combine"),

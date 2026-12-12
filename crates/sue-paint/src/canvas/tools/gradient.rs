@@ -31,7 +31,7 @@ impl SuePaint {
         sub: SubTool,
         cx: &mut AppletContext<'_>,
     ) {
-        let Press { p, op, .. } = *press;
+        let Press { p, .. } = *press;
         let arena = &cx.world.arena;
         // A drag on a gradient layer lays the layer's line.
         if sub.mode != CONTOUR_FILL
@@ -80,7 +80,6 @@ impl SuePaint {
         self.gesture = Some(Gesture::Shape {
             tool: crate::tools::Tool::Gradient,
             sub: Box::new(sub),
-            op,
             from: p,
             to: p,
         });

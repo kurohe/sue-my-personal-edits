@@ -94,18 +94,4 @@ impl SuePaint {
         }
         true
     }
-
-    /// Picks the Ruler tool's sub tool of `mode`.
-    pub(crate) fn pick_ruler(&mut self, mode: u8) {
-        use crate::tools::Tool;
-        self.toolbox.pick(Tool::Ruler);
-        if let Some(index) = self
-            .toolbox
-            .subs(Tool::Ruler)
-            .iter()
-            .position(|sub| sub.mode == mode)
-        {
-            self.toolbox.pick_sub(Tool::Ruler, index);
-        }
-    }
 }

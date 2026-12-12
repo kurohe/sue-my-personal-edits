@@ -312,31 +312,8 @@ impl Tool {
             Self::Zoom => vec![plain("Zoom In", 0), plain("Zoom Out", 1)],
             Self::Hand => vec![plain("Hand", 0), plain("Rotate", 1)],
             Self::MoveLayer => vec![plain("Move Layer", 0)],
-            // Clip Studio Paint's Selection area sub tools.
-            Self::Select => vec![
-                plain("Rectangle", 0),
-                plain("Ellipse", 1),
-                plain("Lasso", 2),
-                plain("Polyline", 3),
-                // Stabilization starts off: the pen lays where it is.
-                SubTool::new(
-                    self,
-                    "Selection pen",
-                    4,
-                    tip(20.0, |t| t.size_by.pressure = false),
-                )
-                .stabilization(0),
-                // Stabilization starts off: the pen lays where it is.
-                SubTool::new(
-                    self,
-                    "Erase selection",
-                    5,
-                    tip(20.0, |t| t.size_by.pressure = false),
-                )
-                .stabilization(0),
-                // A lasso whose selection shrinks to what is drawn in it.
-                plain("Shrink selection", crate::select::SHRINK_SELECTION),
-            ],
+            // Only the button: picking it starts a selection layer.
+            Self::Select => vec![plain("Selection", 0)],
             // Clip Studio Paint's three: the editing layer, every layer,
             // and the reference layers.
             Self::AutoSelect => vec![
@@ -961,9 +938,6 @@ pub struct SubTool {
     /// Close and fill: which of the closed areas fill, judged on the
     /// editing layer (Target color).
     pub close_target: Target,
-    /// A rectangle or ellipse selection turns with the pointer after the
-    /// drag until a click fixes it (Adjust angle after fixed).
-    pub adjust_angle: bool,
     /// A brush's paint behaviours as Sub Tool Detail set them (its paper
     /// texture, watercolor edge, dual brush and the rest), over what its
     /// built-in brush has; `None` while they are as Sue ships them.
@@ -1151,7 +1125,6 @@ impl SubTool {
             blend: BlendMode::Normal,
             contour_width: 0.0,
             close_target: Target::All,
-            adjust_angle: false,
             behaviours: None,
             brush_rows: brush_rows::BrushRows::default(),
             click: 0,

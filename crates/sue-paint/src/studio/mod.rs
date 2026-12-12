@@ -38,6 +38,7 @@ pub(crate) use layers::ASK_DELETE_FOLDERS;
 mod materials;
 mod media;
 mod rulers;
+mod selection_mode;
 mod saving;
 mod three;
 
@@ -231,9 +232,6 @@ pub(crate) enum Gesture {
         base: crate::camera::Camera,
         grip: crate::transform_ui::FrameGrip,
     },
-    /// Painting the selection with the Selection pen (or out of it with
-    /// Erase selection): where the pen last was (picture pixels).
-    SelectPaint { add: bool, last: [f32; 2] },
     /// The Object tool turning a 3D layer's camera: where the drag began
     /// (screen), the view then, its pixels then, and how it moves (0 turn,
     /// 1 pan, 2 zoom).
@@ -315,12 +313,9 @@ pub(crate) enum Gesture {
     Shape {
         tool: crate::tools::Tool,
         sub: Box<crate::tools::SubTool>,
-        op: Op,
         from: Pos2,
         to: Pos2,
     },
-    /// A lasso selection.
-    Lasso { op: Op, points: Vec<[f32; 2]> },
     /// Lasso fill (Figure) or Close and fill (Fill): drawn round, then
     /// filled with the drawing color.
     LassoFill {
@@ -364,13 +359,6 @@ pub(crate) enum Gesture {
     Bucket {
         sub: Box<crate::tools::SubTool>,
         seeds: Vec<[f32; 2]>,
-    },
-    /// Shrink selection: a lasso whose selection shrinks to what is drawn
-    /// inside it.
-    ShrinkLasso {
-        sub: Box<crate::tools::SubTool>,
-        op: Op,
-        points: Vec<[f32; 2]>,
     },
     /// A drag that scrubs: the Zoom tool's zoom, or the Operation tool's
     /// Edit timeline through the frames; from `start` on screen, with the
@@ -426,18 +414,6 @@ pub(crate) struct GradientWork {
     /// A gradient layer shown changed while a control is held, and its
     /// gradient from before: kept as one undo step when let go.
     pub preview: Option<(EntityId, doc::Gradient)>,
-}
-
-/// A rectangle or ellipse selection waiting for its angle (Adjust angle
-/// after fixed): dragged from `from` to `to` (picture pixels) on
-/// `picture`, combined as `op` when a click fixes it.
-#[derive(Clone, Debug)]
-pub(crate) struct SelectTurn {
-    pub picture: EntityId,
-    pub sub: Box<crate::tools::SubTool>,
-    pub op: Op,
-    pub from: Pos2,
-    pub to: Pos2,
 }
 
 /// Which palettes show.
@@ -503,6 +479,11 @@ pub struct SuePaint {
     pub(crate) dock: crate::dock::Dock,
     /// The Sub View's reference pictures.
     pub(crate) sub_view: crate::subview::SubView,
+    /// The Selection tool's layer while a selection is being drawn with the
+    /// Figure and brush tools, until Confirm selection.
+    pub(crate) selection_session: Option<EntityId>,
+    /// Confirm selection was pressed; the next frame does it.
+    pub(crate) selection_confirm: bool,
     /// The color sets.
     pub(crate) color_sets: crate::colorsets::ColorSets,
     /// The color set's settings menu is open.
@@ -936,9 +917,6 @@ pub struct SuePaint {
     /// The Gradient tool's bar, and a gradient layer changed from Tool
     /// Property (`canvas/tools/gradient.rs`).
     pub(crate) gradient_work: GradientWork,
-    /// A rectangle or ellipse selection dragged out with Adjust angle
-    /// after fixed, turning with the pointer until a click fixes it.
-    pub(crate) select_turn: Option<SelectTurn>,
     /// The exports running in the background.
     pub(crate) exports: exports::Exports,
     /// Show Edited Cel Only: the cel being drawn shows in its animation
@@ -1133,6 +1111,8 @@ impl Default for SuePaint {
             menus_hidden: false,
             dock: crate::dock::Dock::default(),
             sub_view: crate::subview::SubView::default(),
+            selection_session: None,
+            selection_confirm: false,
             color_sets: crate::colorsets::ColorSets::default(),
             set_menu: false,
             color_ui: crate::colorsets::ColorUi::default(),
@@ -1177,7 +1157,6 @@ impl Default for SuePaint {
             screen_pick_asked: None,
             gradients: crate::dialogs::GradientLibrary::default(),
             gradient_work: GradientWork::default(),
-            select_turn: None,
             exports: exports::Exports::default(),
             edited_cel_only: false,
             cel_peek: None,

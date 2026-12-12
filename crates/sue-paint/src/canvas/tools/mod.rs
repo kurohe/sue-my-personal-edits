@@ -54,8 +54,6 @@ mod three;
 mod vector;
 mod view;
 
-pub(in crate::canvas) use select::{turn_angle, turn_outline};
-
 /// Where a press landed and what came with it, as the tool it goes to
 /// sees it.
 #[derive(Clone, Copy)]
@@ -114,7 +112,8 @@ impl SuePaint {
             Tool::Figure => self.figure_press(&press, sub, cx),
             Tool::Fill => self.fill_press(&press, sub, cx),
             Tool::Gradient => self.gradient_press(&press, sub, cx),
-            Tool::Select => self.select_press(&press, sub, cx),
+            // Selection starts a selection layer (`studio/selection_mode.rs`).
+            Tool::Select => {}
             Tool::AutoSelect => self.auto_select(press.p, &sub, press.op, press.size, cx),
             Tool::MoveLayer => self.move_press(&press, &sub, cx),
             Tool::Operation => self.operation_press(&press, &sub, cx),
@@ -149,15 +148,11 @@ impl SuePaint {
             Some(Gesture::BrushSize { .. }) => self.brush_size_drag(pos),
             Some(Gesture::Rotate { .. }) => self.rotate_drag(pos, viewport, size),
             Some(Gesture::Shape { .. }) => self.shape_drag(pos, viewport, size),
-            Some(Gesture::SelectPaint { .. }) => self.select_paint_drag(pos, viewport, size),
             Some(Gesture::RulerPen { .. }) => self.ruler_pen_drag(pos, viewport, size),
             Some(Gesture::Comic(_)) => self.comic_drag(pos, viewport, size),
             Some(Gesture::LightTable { .. }) => self.light_table_drag(pos, viewport, size, cx),
             Some(
-                Gesture::Lasso { .. }
-                | Gesture::Outline { .. }
-                | Gesture::LassoFill { .. }
-                | Gesture::ShrinkLasso { .. },
+                Gesture::Outline { .. } | Gesture::LassoFill { .. },
             ) => {
                 self.trace_drag(pos, viewport, size);
             }
@@ -177,9 +172,6 @@ impl SuePaint {
     fn shape_drag(&mut self, pos: Pos2, viewport: Rect, size: [u32; 2]) {
         let (
             Some(Gesture::Shape {
-                tool,
-                sub,
-                from,
                 to,
                 ..
             }),
@@ -189,18 +181,15 @@ impl SuePaint {
             return;
         };
         let p = doc.view.to_picture(viewport, size, pos);
-        *to = select::shape_end(*tool, sub, *from, p);
+        *to = p;
     }
 
-    /// An outline traced freehand (the lasso, the balloon pen, Text on
-    /// Curve, lasso fill, Shrink selection) carried on to `pos`.
+    /// An outline traced freehand (the balloon pen, Text on
+    /// Curve, lasso fill) carried on to `pos`.
     fn trace_drag(&mut self, pos: Pos2, viewport: Rect, size: [u32; 2]) {
         let (
             Some(
-                Gesture::Lasso { points, .. }
-                | Gesture::Outline { points, .. }
-                | Gesture::LassoFill { points, .. }
-                | Gesture::ShrinkLasso { points, .. },
+                Gesture::Outline { points, .. } | Gesture::LassoFill { points, .. },
             ),
             Some(doc),
         ) = (self.gesture.as_mut(), self.docs.get_mut(self.active))
@@ -231,11 +220,9 @@ impl SuePaint {
             Gesture::Shape {
                 tool,
                 sub,
-                op,
                 from,
                 to,
             } => match tool {
-                Tool::Select => self.select_box_release(&sub, op, from, to, size),
                 Tool::Figure => self.figure_release(from, to, &sub, size, cx),
                 Tool::Gradient => self.gradient(from, to, &sub, cx),
                 Tool::Frame => self.frame_drag(from, to, &sub, cx),
@@ -251,7 +238,6 @@ impl SuePaint {
             gesture @ Gesture::MoveLines { .. } => self.move_lines_release(gesture, cx),
             gesture @ Gesture::RulerPen { .. } => self.ruler_pen_release(gesture, cx),
             Gesture::Camera { .. } => self.camera_release(cx),
-            Gesture::SelectPaint { .. } => self.select_paint_release(),
             Gesture::Orbit {
                 layer,
                 base,
@@ -278,7 +264,6 @@ impl SuePaint {
             Gesture::LassoFill { sub, close, points } => {
                 self.lasso_fill(&sub, close, &points, size, cx);
             }
-            gesture @ Gesture::Lasso { .. } => self.lasso_release(gesture, size),
             gesture @ Gesture::Scrub { .. } => self.scrub_release(gesture, viewport, size, cx),
             // Move layer's drag of the selected pixels ends with it.
             Gesture::Transform { .. } if self.move_lift => self.move_lift_release(cx),
@@ -292,7 +277,6 @@ impl SuePaint {
             | Gesture::BrushSize { .. } => {}
             gesture @ Gesture::Blend { .. } => self.blend_release(gesture, cx),
             gesture @ Gesture::Bucket { .. } => self.bucket_release(gesture, size, cx),
-            gesture @ Gesture::ShrinkLasso { .. } => self.shrink_release(gesture, size, cx),
             Gesture::Lines(gesture) => self.lines_release(*gesture, cx),
             gesture @ Gesture::GradientLine { .. } => self.gradient_line_release(gesture, cx),
             gesture @ Gesture::Nudge { .. } => self.nudge_release(gesture, cx),

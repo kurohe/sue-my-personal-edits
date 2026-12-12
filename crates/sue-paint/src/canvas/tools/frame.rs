@@ -12,7 +12,7 @@ use crate::tools::{SubTool, Tool};
 impl SuePaint {
     /// The Frame Border tool pressed.
     pub(super) fn frame_press(&mut self, press: &Press, sub: SubTool, cx: &mut AppletContext<'_>) {
-        let Press { p, op, .. } = *press;
+        let Press { p, .. } = *press;
         let tool = Tool::Frame;
         if sub.mode == crate::tools::FRAME_PEN {
             self.gesture = Some(Gesture::Outline {
@@ -25,7 +25,6 @@ impl SuePaint {
             self.gesture = Some(Gesture::Shape {
                 tool,
                 sub: Box::new(sub),
-                op,
                 from: p,
                 to: p,
             });

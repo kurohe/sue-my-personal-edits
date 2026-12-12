@@ -904,12 +904,9 @@ impl SuePaint {
         } else {
             crate::rulers::Rulers::default()
         };
-        // Snap to Special Ruler, and the picture's own switch.
         // A sub tool with Enable snapping off draws freely past every
         // ruler and the grid (full guide 00:33:16).
         let snapping = sub.brush_rows.snapping;
-        let special =
-            snapping && doc.ruler_on && crate::commands::special_snaps(arena, doc.picture);
         let mut transforms = vec![SAME];
         // The omni ruler's radial lines with Symmetry on: a copy of the stroke
         // through every line, and the stroke
@@ -932,7 +929,6 @@ impl SuePaint {
             &rulers,
             local,
             doc.snap_ruler && snapping,
-            special,
             24.0 / zoom.max(0.01),
         )
         .or_else(|| {

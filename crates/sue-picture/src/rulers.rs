@@ -11,9 +11,6 @@
 //! it began that runs most like the pen is chosen, and every point after is
 //! put on it. A free omni ruler's lines are instanced copies, and a stroke
 //! follows the one nearest where it begins.
-//!
-//! The Special Ruler is deprecated: it is no longer laid, but a picture
-//! that has one keeps it, drawn and followed as before.
 
 use sue_core::txn::SetProperty;
 use sue_core::{Arena, EntityId, Value};
@@ -23,9 +20,6 @@ use crate::doc::Edit;
 mod omni;
 pub use omni::{CopyKind, Instance as OmniInstance, MAX_COPIES, Omni};
 
-/// The special ruler, deprecated: no longer laid, kept for pictures that
-/// have one ([`Special::to_text`]).
-pub const SPECIAL: &str = "ruler.special";
 /// The symmetrical ruler: its center and angle (radians), `x,y,angle`.
 pub const SYMMETRY: &str = "ruler.symmetry";
 /// Curve, figure and pen rulers: paths joined by `|`, each `o:` (open) or
@@ -34,7 +28,7 @@ pub const PATHS: &str = "ruler.paths";
 /// The omni ruler: its lines, horizon and lock ([`Omni::to_text`]).
 pub const OMNI: &str = "ruler.omni";
 /// Every ruler a picture keeps.
-pub const ALL: [&str; 4] = [SPECIAL, SYMMETRY, PATHS, OMNI];
+pub const ALL: [&str; 3] = [SYMMETRY, PATHS, OMNI];
 /// The rulers move with the layer they belong to (`Bool`; Link Ruler to
 /// Layer).
 pub const LINK_LAYER: &str = "ruler.link_layer";
@@ -228,52 +222,6 @@ pub const fn turns(lines: u32, mirror: bool) -> u32 {
     if mirror { lines.div_ceil(2) } else { lines }
 }
 
-/// A special ruler.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Special {
-    /// Lines at an angle (radians).
-    Parallel(f32),
-    /// Lines through a center.
-    Radial([f32; 2]),
-    /// Circles around a center.
-    Concentric([f32; 2]),
-}
-
-impl Special {
-    /// The kinds of special ruler, in order (for pictures that have one).
-    pub const NAMES: [&str; 3] = ["Parallel line", "Radial line", "Concentric circle"];
-
-    /// The ruler as text, for the picture.
-    #[must_use]
-    pub fn to_text(&self) -> String {
-        match *self {
-            Self::Parallel(angle) => format!("parallel:{angle}"),
-            Self::Radial([x, y]) => format!("radial:{x},{y}"),
-            Self::Concentric([x, y]) => format!("concentric:{x},{y}"),
-        }
-    }
-
-    /// A ruler read back from [`Self::to_text`].
-    #[must_use]
-    pub fn from_text(text: &str) -> Option<Self> {
-        let (kind, values) = text.split_once(':')?;
-        match (kind, numbers(values).as_slice()) {
-            ("parallel", &[angle]) => Some(Self::Parallel(angle)),
-            ("radial", &[x, y]) => Some(Self::Radial([x, y])),
-            ("concentric", &[x, y]) => Some(Self::Concentric([x, y])),
-            _ => None,
-        }
-    }
-
-    fn shifted(self, [dx, dy]: [f32; 2]) -> Self {
-        match self {
-            Self::Parallel(angle) => Self::Parallel(angle),
-            Self::Radial([x, y]) => Self::Radial([x + dx, y + dy]),
-            Self::Concentric([x, y]) => Self::Concentric([x + dx, y + dy]),
-        }
-    }
-}
-
 /// Where two lines, each through two points, cross; `None` when they run
 /// parallel (Add vanishing point).
 #[must_use]
@@ -342,8 +290,6 @@ impl Guide {
 /// A picture's rulers.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rulers {
-    /// The special ruler.
-    pub special: Option<Special>,
     /// The symmetrical ruler's center and angle.
     pub symmetry: Option<([f32; 2], f32)>,
     /// Curve, figure and pen rulers.
@@ -389,7 +335,6 @@ impl Rulers {
     /// The rulers that `text` gives for each key.
     fn read<'t>(text: impl Fn(&str) -> Option<&'t str>) -> Self {
         Self {
-            special: text(SPECIAL).and_then(Special::from_text),
             symmetry: text(SYMMETRY).and_then(|text| match numbers(text).as_slice() {
                 &[x, y, angle] => Some(([x, y], angle)),
                 _ => None,
@@ -419,7 +364,6 @@ impl Rulers {
     pub fn shifted(&self, by: [f32; 2]) -> Self {
         let move_point = |[x, y]: [f32; 2]| [x + by[0], y + by[1]];
         Self {
-            special: self.special.map(|special| special.shifted(by)),
             symmetry: self
                 .symmetry
                 .map(|(center, angle)| (move_point(center), angle)),
@@ -503,7 +447,6 @@ impl Rulers {
     #[must_use]
     pub fn text(&self, key: &str) -> Option<String> {
         match key {
-            SPECIAL => self.special.map(|special| special.to_text()),
             SYMMETRY => self
                 .symmetry
                 .map(|([x, y], angle)| format!("{x},{y},{angle}")),
@@ -838,7 +781,6 @@ impl Snap {
         rulers: &Rulers,
         start: [f32; 2],
         ruler: bool,
-        special: bool,
         reach: f32,
     ) -> Option<Self> {
         if ruler {
@@ -886,36 +828,7 @@ impl Snap {
                 }
             }
         }
-        if !special {
-            return None;
-        }
-        let mut guides: Vec<Guide> = Vec::new();
-        match rulers.special {
-            Some(Special::Parallel(angle)) => guides.push(Guide::Line {
-                origin: start,
-                direction: [angle.cos(), angle.sin()],
-            }),
-            Some(Special::Radial(center)) => {
-                if let Some(direction) = unit([center[0] - start[0], center[1] - start[1]]) {
-                    guides.push(Guide::Line {
-                        origin: start,
-                        direction,
-                    });
-                }
-            }
-            Some(Special::Concentric(center)) => {
-                let radius = distance(start, center);
-                if radius >= 1.0 {
-                    guides.push(Guide::Circle { center, radius });
-                }
-            }
-            None => {}
-        }
-        match guides.len() {
-            0 => None,
-            1 => guides.pop().map(Self::On),
-            _ => Some(Self::Choosing { start, guides }),
-        }
+        None
     }
 
     /// `p` on the guide, choosing the guide once the pen is `reach` from
@@ -981,15 +894,7 @@ mod tests {
 
     #[test]
     fn rulers_read_back_from_their_text() {
-        for special in [
-            Special::Parallel(0.5),
-            Special::Radial([10.0, -4.5]),
-            Special::Concentric([3.0, 7.0]),
-        ] {
-            assert_eq!(Special::from_text(&special.to_text()), Some(special));
-        }
         let rulers = Rulers {
-            special: Some(Special::Radial([10.0, -4.5])),
             symmetry: Some(([5.0, 6.0], 1.5)),
             ..Rulers::default()
         };
@@ -1012,23 +917,6 @@ mod tests {
     }
 
     #[test]
-    fn special_rulers_hold_strokes_on_them() {
-        let circle = Rulers {
-            special: Some(Special::Concentric([0.0, 0.0])),
-            ..Rulers::default()
-        };
-        let mut snap = Snap::begin(&circle, [10.0, 0.0], true, true, 5.0).unwrap();
-        let p = snap.follow([0.0, 20.0], 2.0).unwrap();
-        assert!(near(p, [0.0, 10.0]), "on the circle it began on");
-        let radial = Rulers {
-            special: Some(Special::Radial([0.0, 0.0])),
-            ..Rulers::default()
-        };
-        let mut snap = Snap::begin(&radial, [10.0, 10.0], true, true, 5.0).unwrap();
-        assert!(near(snap.follow([20.0, 22.0], 2.0).unwrap(), [21.0, 21.0]));
-    }
-
-    #[test]
     fn curve_figure_and_pen_rulers_hold_strokes_that_start_on_them() {
         let curve = Path::curve(&[[0.0, 0.0], [50.0, 30.0], [100.0, 0.0]]);
         assert!(curve.points.len() > 20);
@@ -1047,18 +935,18 @@ mod tests {
         assert_eq!(back.paths.len(), 2);
         assert!(back.paths[1].closed);
         // A stroke starting on the curve stays on it.
-        let mut snap = Snap::begin(&back, [50.0, 31.0], true, true, 5.0).unwrap();
+        let mut snap = Snap::begin(&back, [50.0, 31.0], true, 5.0).unwrap();
         let p = snap.follow([52.0, 60.0], 2.0).unwrap();
         assert!((p[1] - 30.0).abs() < 2.0, "{p:?}");
         // One on the rectangle's edge follows the edge round the corner.
-        let mut snap = Snap::begin(&back, [250.0, 201.0], true, true, 5.0).unwrap();
+        let mut snap = Snap::begin(&back, [250.0, 201.0], true, 5.0).unwrap();
         assert!(near(
             snap.follow([320.0, 230.0], 2.0).unwrap(),
             [300.0, 230.0]
         ));
         // Far from every ruler, or with Snap to Ruler off: free.
-        assert_eq!(Snap::begin(&back, [150.0, 150.0], true, true, 5.0), None);
-        assert_eq!(Snap::begin(&back, [50.0, 31.0], false, true, 5.0), None);
+        assert_eq!(Snap::begin(&back, [150.0, 150.0], true, 5.0), None);
+        assert_eq!(Snap::begin(&back, [50.0, 31.0], false, 5.0), None);
     }
 
     #[test]

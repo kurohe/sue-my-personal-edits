@@ -27,7 +27,7 @@ const SAME_PLACE: f32 = 0.5;
 /// The most instanced copies a free line is laid as.
 pub const MAX_COPIES: u32 = 32;
 
-/// How a free line's copies are laid: the Special Ruler's three kinds.
+/// How a free line's copies are laid: three kinds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CopyKind {
     /// Copies across the line, one line's length apart.

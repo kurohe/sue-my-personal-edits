@@ -375,7 +375,7 @@ impl SuePaint {
 }
 
 /// Whether `sub` has a brush size for Ctrl and Alt to drag: the tools that
-/// paint, Blend (Liquify too) and the selection pens.
+/// paint and Blend (Liquify too).
 fn sized(sub: &SubTool) -> bool {
-    sub.tool.paints() || sub.tool == Tool::Blend || (sub.tool == Tool::Select && sub.mode >= 4)
+    sub.tool.paints() || sub.tool == Tool::Blend
 }

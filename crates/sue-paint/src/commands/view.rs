@@ -120,10 +120,10 @@ pub(crate) fn special_snaps(arena: &Arena, picture: EntityId) -> bool {
         != Some("off")
 }
 
-/// `true` when `picture` has a special or symmetrical ruler.
+/// `true` when `picture` has a symmetrical ruler.
 fn has_special_ruler(arena: &Arena, picture: EntityId) -> bool {
     let rulers = crate::rulers::Rulers::of(arena, picture);
-    rulers.special.is_some() || rulers.symmetry.is_some()
+    rulers.symmetry.is_some()
 }
 
 /// The layer ids under `parent`, folders opened, bottom first.
@@ -391,7 +391,7 @@ fn playback_fps_on(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemStat
     }
 }
 
-/// Toggle Special Ruler Snapping: on a picture with a special ruler,
+/// Toggle Special Ruler Snapping: on a picture with a symmetrical ruler,
 /// checked while it snaps.
 fn special_snap_on(paint: &SuePaint, facts: &Facts<'_>, _: Call<'_>) -> ItemState {
     match paint.picture() {

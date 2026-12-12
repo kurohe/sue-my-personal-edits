@@ -18,7 +18,7 @@ impl SuePaint {
         sub: SubTool,
         cx: &mut AppletContext<'_>,
     ) {
-        let Press { p, op, .. } = *press;
+        let Press { p, .. } = *press;
         let tool = Tool::CorrectLine;
         let Some(doc) = self.docs.get(self.active) else {
             return;
@@ -33,7 +33,6 @@ impl SuePaint {
             self.gesture = Some(Gesture::Shape {
                 tool,
                 sub: Box::new(sub),
-                op,
                 from: p,
                 to: p,
             });

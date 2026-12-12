@@ -64,8 +64,6 @@ pub(crate) struct Guides {
     rulers: Rulers,
     /// Snap to Ruler: the curve, figure and pen rulers.
     ruler: bool,
-    /// Snap to Special Ruler: the special rulers.
-    special: bool,
     /// Picture pixels.
     reach: f32,
 }
@@ -85,7 +83,6 @@ impl Guides {
             rulers: Rulers::seen(arena, doc.picture, doc.layer)
                 .instanced(instancing.0, instancing.1),
             ruler: doc.snap_ruler,
-            special: doc.ruler_on && crate::commands::special_snaps(arena, doc.picture),
             reach: 24.0 / doc.view.zoom.max(0.01),
         }
     }
@@ -93,7 +90,7 @@ impl Guides {
     /// `to` once a straight line from `from` follows the ruler it starts
     /// on; `None` when it starts on none.
     pub(crate) fn line_end(&self, from: [f32; 2], to: [f32; 2]) -> Option<[f32; 2]> {
-        let mut snap = Snap::begin(&self.rulers, from, self.ruler, self.special, self.reach)?;
+        let mut snap = Snap::begin(&self.rulers, from, self.ruler, self.reach)?;
         snap.follow(to, 0.0).or_else(|| Some(snap.project(to)))
     }
 

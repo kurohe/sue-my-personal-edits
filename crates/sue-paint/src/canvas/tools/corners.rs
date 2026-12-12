@@ -17,7 +17,6 @@ pub(super) fn clicks_corners(tool: Tool, mode: u8) -> bool {
     match tool {
         Tool::Balloon => matches!(mode, CURVE_BALLOON | POLYLINE_BALLOON),
         Tool::Frame => mode == POLYLINE_FRAME,
-        Tool::Select => mode == 3,
         Tool::Figure => matches!(
             mode,
             crate::tools::POLYLINE | crate::tools::CONTINUOUS_CURVE
@@ -39,7 +38,6 @@ impl SuePaint {
         let Press {
             pos,
             p,
-            op,
             viewport,
             size,
             ..
@@ -47,7 +45,7 @@ impl SuePaint {
         let Some(doc) = self.docs.get(self.active) else {
             return;
         };
-        // Polyline selections, balloons and frames, and curve
+        // Polyline balloons and frames, and curve
         // balloons: each click a corner; the first or last one
         // again (a double-click), or Enter, closes it.
         let near = |q: Option<&[f32; 2]>| {
@@ -73,9 +71,9 @@ impl SuePaint {
             {
                 self.polyline.push(start);
             }
-            self.finish_corners(op, cx);
+            self.finish_corners(cx);
         } else if close && self.polyline.len() >= 3 {
-            self.finish_corners(op, cx);
+            self.finish_corners(cx);
         } else {
             self.polyline.push([p.x, p.y]);
         }
@@ -83,8 +81,8 @@ impl SuePaint {
 
     /// Closes the corners clicked out with a corner-laying sub tool: a
     /// polyline or curve balloon, a polyline frame, the Figure tool's
-    /// polyline or curve, or a polyline selection (combined as `op`).
-    pub(crate) fn finish_corners(&mut self, op: crate::select::Op, cx: &mut AppletContext<'_>) {
+    /// polyline or curve.
+    pub(crate) fn finish_corners(&mut self, cx: &mut AppletContext<'_>) {
         let points = std::mem::take(&mut self.polyline);
         let owner = self.polyline_for.take();
         let sub = self.toolbox.current().clone();
@@ -99,10 +97,7 @@ impl SuePaint {
         match owner {
             Some((Tool::Balloon, mode)) => self.balloon_corners(points, mode, sub, cx),
             Some((Tool::Frame, _)) => self.frame_corners(points, &sub, cx),
-            _ => {
-                self.polyline = points;
-                self.finish_polyline(op);
-            }
+            _ => {}
         }
     }
 }

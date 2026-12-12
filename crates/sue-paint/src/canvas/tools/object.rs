@@ -51,7 +51,6 @@ impl SuePaint {
                 self.gesture = Some(Gesture::Shape {
                     tool: Tool::Operation,
                     sub: Box::new(sub.clone()),
-                    op: press.op,
                     from: p,
                     to: p,
                 });

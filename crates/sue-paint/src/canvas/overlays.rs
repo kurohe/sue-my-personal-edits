@@ -274,8 +274,7 @@ impl SuePaint {
                             painter.line_segment([screen([from.x, from.y]), screen(end)], outline);
                         }
                     }
-                    _ if (tool == &Tool::Select && sub.mode == 1)
-                        || (tool == &Tool::Figure
+                    _ if (tool == &Tool::Figure
                             && matches!(sub.mode, 2 | 4 | crate::tools::SATURATED_LINES))
                         || (tool == &Tool::Balloon
                             && matches!(
@@ -301,10 +300,7 @@ impl SuePaint {
                 }
             }
             Some(
-                Gesture::Lasso { points, .. }
-                | Gesture::Outline { points, .. }
-                | Gesture::LassoFill { points, .. }
-                | Gesture::ShrinkLasso { points, .. },
+                Gesture::Outline { points, .. } | Gesture::LassoFill { points, .. },
             ) => {
                 // Two tones, so the path reads on any color of drawing.
                 let path = points.iter().copied().map(screen).collect::<Vec<_>>();
@@ -339,18 +335,6 @@ impl SuePaint {
                         gradient.look.aspect,
                         theme,
                     );
-                }
-            }
-            None if self.select_turn.is_some() => {
-                // A selection waiting for its angle turns with the
-                // pointer.
-                if let (Some(turn), Some(pointer)) = (&self.select_turn, figure.pointer) {
-                    let angle = super::tools::turn_angle(turn, pointer);
-                    let path = super::tools::turn_outline(turn, angle)
-                        .into_iter()
-                        .map(screen)
-                        .collect::<Vec<_>>();
-                    marks::guide(&painter, path, true, theme);
                 }
             }
             Some(Gesture::Comic(edit)) => {
@@ -398,14 +382,6 @@ impl SuePaint {
                     .map(screen)
                     .collect();
                 marks::guide(&painter, path, true, theme);
-            } else if matches!(self.polyline_for, Some((Tool::Select, _))) {
-                // A polyline selection: the path of a selection.
-                marks::selection_path(
-                    &painter,
-                    points.iter().copied().map(screen).collect(),
-                    false,
-                    theme,
-                );
             } else {
                 marks::guide(
                     &painter,
@@ -790,7 +766,6 @@ fn ruler_overlay(
     screen: &dyn Fn([f32; 2]) -> Pos2,
     theme: &Theme,
 ) {
-    use crate::rulers::Special;
     // Sue's own color for rulers, the theme's accent (rule 10 of the
     // 0.0.8 plan: no color matched to Clip Studio Paint's).
     let violet = theme.focus();
@@ -805,7 +780,6 @@ fn ruler_overlay(
     let (w, h) = (size[0] as f32, size[1] as f32);
     let diagonal = w.hypot(h);
     let reach = diagonal * 4.0;
-    let middle = [w / 2.0, h / 2.0];
     // A whole line through `at` along `direction`.
     let across = |at: [f32; 2], direction: [f32; 2], stroke: Stroke| {
         painter.line_segment(
@@ -877,56 +851,6 @@ fn ruler_overlay(
             painter.circle_stroke(screen(at), marks::ring_small(theme), Stroke::new(marks::firm(theme), special));
             painter.circle_filled(screen(at), marks::speck_mid(theme), special);
         }
-    }
-    match rulers.special {
-        Some(Special::Parallel(angle)) => {
-            let direction = [angle.cos(), angle.sin()];
-            let normal = [-direction[1], direction[0]];
-            for step in -6..=6 {
-                let away = step as f32 * diagonal / 12.0;
-                across(
-                    [middle[0] + normal[0] * away, middle[1] + normal[1] * away],
-                    direction,
-                    Stroke::new(marks::hair(theme), special),
-                );
-            }
-        }
-        Some(Special::Radial(center)) => {
-            for step in 0..24 {
-                let theta = step as f32 * std::f32::consts::TAU / 24.0;
-                painter.line_segment(
-                    [
-                        screen(center),
-                        screen([
-                            center[0] + theta.cos() * reach,
-                            center[1] + theta.sin() * reach,
-                        ]),
-                    ],
-                    Stroke::new(marks::hair(theme), special),
-                );
-            }
-            painter.circle_stroke(
-                screen(center),
-                marks::ring_small(theme),
-                Stroke::new(marks::firm(theme), special),
-            );
-        }
-        Some(Special::Concentric(center)) => {
-            for step in 1..=12 {
-                let radius = step as f32 * diagonal / 12.0 * zoom;
-                painter.circle_stroke(
-                    screen(center),
-                    radius,
-                    Stroke::new(marks::hair(theme), special),
-                );
-            }
-            painter.circle_stroke(
-                screen(center),
-                marks::ring_small(theme),
-                Stroke::new(marks::firm(theme), special),
-            );
-        }
-        None => {}
     }
     for path in &rulers.paths {
         let mut points: Vec<Pos2> = path.points.iter().map(|point| screen(*point)).collect();

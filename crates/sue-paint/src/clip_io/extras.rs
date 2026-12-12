@@ -28,7 +28,7 @@ use crate::camera;
 use crate::composite::{RenderOptions, flatten};
 use crate::comps;
 use crate::doc::Edit;
-use crate::rulers::{self, Path, Rulers, ShowRange, Special};
+use crate::rulers::{self, Path, Rulers, ShowRange};
 
 /// The longest side of the canvas preview, in pixels.
 const PREVIEW_SIDE: u32 = 256;
@@ -243,20 +243,6 @@ fn rulers_out(
         snap: true,
         everywhere,
     };
-    match found.special {
-        Some(Special::Parallel(angle)) => {
-            list.push(ruler(
-                ClipRulerKind::Parallel,
-                vec![[0.0, 0.0], toward([0.0, 0.0], angle)],
-                0,
-            ));
-        }
-        Some(Special::Radial(at)) => list.push(ruler(ClipRulerKind::Radial, vec![at], 0)),
-        Some(Special::Concentric(at)) => {
-            list.push(ruler(ClipRulerKind::Concentric, vec![at], 0));
-        }
-        None => {}
-    }
     if let Some((at, angle)) = found.symmetry {
         // One mirror line: two lines, as Clip Studio counts them.
         list.push(ruler(
@@ -661,27 +647,13 @@ fn rulers_into(
             let points = &ruler.points;
             // A picture holds one ruler of each kind (curves aside).
             let taken = match ruler.kind {
-                ClipRulerKind::Parallel => match points.as_slice() {
-                    &[a, b] => found
-                        .special
-                        .replace(Special::Parallel((b[1] - a[1]).atan2(b[0] - a[0])))
-                        .is_some(),
-                    _ => true,
-                },
-                ClipRulerKind::Radial | ClipRulerKind::Concentric => match points.first() {
-                    Some(at) if points.len() == 1 => {
-                        let special = if ruler.kind == ClipRulerKind::Radial {
-                            Special::Radial(*at)
-                        } else {
-                            Special::Concentric(*at)
-                        };
-                        found.special.replace(special).is_some()
-                    }
-                    _ => true,
-                },
-                // Linear and perspective rulers are no longer Sue's: left out,
+                // Special, linear and perspective rulers are not Sue's: left out,
                 // and reported as lost.
-                ClipRulerKind::Linear | ClipRulerKind::Perspective => true,
+                ClipRulerKind::Parallel
+                | ClipRulerKind::Radial
+                | ClipRulerKind::Concentric
+                | ClipRulerKind::Linear
+                | ClipRulerKind::Perspective => true,
                 ClipRulerKind::Symmetry => match points.as_slice() {
                     &[a, b] => {
                         found

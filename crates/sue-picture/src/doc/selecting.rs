@@ -21,7 +21,10 @@ use sue_core::txn::{DespawnEntity, RasterEdit, RasterPatch, SetProperty, SpawnEn
 use sue_core::{Arena, Entity, EntityId, PixelFormat, RasterTile2D, Relation, Value};
 use sue_model::picture::{self, LayerKind};
 
-use super::{Edit, folders_around, is_folder, is_masking, layers, raster};
+use super::{
+    Edit, HIDDEN_GROUP, folder_insert, folder_of, folders_around, is_folder, is_hidden_group,
+    is_masking, layers, raster,
+};
 
 /// The Selection mode of a layer (`Bool`).
 pub const SELECTING: &str = "layer.selecting";
@@ -111,6 +114,12 @@ fn kept(name: &str, width: u32, height: u32, pixels: Vec<u8>) -> Result<Entity, 
 /// # Errors
 /// If `layer` is not an `Rgba8` raster layer.
 pub fn absorb(arena: &Arena, layer: EntityId) -> Result<Edit, String> {
+    absorb_from(arena, layer, None)
+}
+
+/// [`absorb`], taking only from the layers of `only` (a folder in it stands
+/// for what it holds). `None` takes from every layer below.
+fn absorb_from(arena: &Arena, layer: EntityId, only: Option<&[EntityId]>) -> Result<Edit, String> {
     let shape = raster(arena, layer)
         .filter(|tile| tile.format() == PixelFormat::Rgba8)
         .ok_or(tr!("only-rgba-layers-merge"))?;
@@ -131,6 +140,14 @@ pub fn absorb(arena: &Arena, layer: EntityId) -> Result<Edit, String> {
     // What each layer gives, in the selection layer's pixels, nearest first.
     let mut taken: Vec<Vec<u8>> = Vec::new();
     for source in below_in_folder(arena, layer) {
+        if let Some(only) = only
+            && !only.contains(&source.id)
+            && !folders_around(arena, source.id)
+                .iter()
+                .any(|folder| only.contains(folder))
+        {
+            continue;
+        }
         let Some(tile) = raster(arena, source.id).filter(|t| t.format() == PixelFormat::Rgba8)
         else {
             continue;
@@ -218,6 +235,49 @@ pub fn absorb(arena: &Arena, layer: EntityId) -> Result<Edit, String> {
         ));
     }
     Ok(edit.then(SetProperty::new(layer, SELECTING, true)))
+}
+
+/// The edit behind Confirm selection, one undo step: `layer`, drawn with
+/// the Figure or a brush tool, goes into Selection mode, takes only from the
+/// selected layers below it ([`absorb`]), and
+/// the selected layers (`picked`) of its folder are grouped with it in a
+/// folder the Layer palette does not list ([`HIDDEN_GROUP`]). With no other
+/// layer selected, or when `layer` is already inside such a folder,
+/// nothing is grouped.
+///
+/// # Errors
+/// If `layer` is not an `Rgba8` raster layer.
+pub fn confirm_selection(
+    arena: &Arena,
+    layer: EntityId,
+    picked: &[EntityId],
+) -> Result<Edit, String> {
+    let around = folders_around(arena, layer);
+    let only: Vec<EntityId> = picked
+        .iter()
+        .copied()
+        .filter(|id| !around.contains(id))
+        .collect();
+    let taking = absorb_from(arena, layer, Some(&only))?;
+    let mut edit = Edit::new(tr!("confirm-selection"));
+    let inside = folder_of(arena, layer).is_some_and(|folder| is_hidden_group(arena, folder));
+    if !inside && let Some(picture) = picture::picture_of(arena, layer) {
+        let parent = folder_of(arena, layer);
+        let ids: Vec<EntityId> = layers(arena, picture)
+            .iter()
+            .map(|info| info.id)
+            .filter(|id| *id == layer || picked.contains(id))
+            .filter(|id| folder_of(arena, *id) == parent)
+            .collect();
+        if ids.len() > 1 {
+            if let Some((group, folder)) = folder_insert(arena, picture, &ids) {
+                edit = edit
+                    .then(group)
+                    .then(SetProperty::new(folder, HIDDEN_GROUP, true));
+            }
+        }
+    }
+    Ok(edit.then(taking))
 }
 
 /// `src` laid over `dst`, straight (not premultiplied) 8-bit RGBA.

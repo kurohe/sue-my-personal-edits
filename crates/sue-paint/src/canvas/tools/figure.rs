@@ -20,7 +20,7 @@ use crate::tools::{BEZIER_CURVE, CURVE, POLYLINE, SATURATED_LINES, SPEED_LINES, 
 impl SuePaint {
     /// The Figure tool pressed.
     pub(super) fn figure_press(&mut self, press: &Press, sub: SubTool, cx: &mut AppletContext<'_>) {
-        let Press { p, op, .. } = *press;
+        let Press { p, .. } = *press;
         let tool = Tool::Figure;
         if sub.mode != CURVE {
             self.figure_draft.bend = None;
@@ -84,7 +84,6 @@ impl SuePaint {
         self.gesture = Some(Gesture::Shape {
             tool,
             sub: Box::new(sub),
-            op,
             from: p,
             to: p,
         });
@@ -132,7 +131,7 @@ impl SuePaint {
                 self.polyline.push(start);
                 self.figure_draft.handles.push(handle);
             }
-            self.finish_corners(press.op, cx);
+            self.finish_corners(cx);
             return true;
         }
         if let Err(error) = self.drawable(&cx.world.arena) {

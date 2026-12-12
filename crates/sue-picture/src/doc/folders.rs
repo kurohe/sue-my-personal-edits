@@ -14,6 +14,21 @@ pub const MEMBER: &str = "sue.paint.member";
 /// A folder shows its layers in the palette (`Bool`).
 pub const OPEN: &str = "layer.open";
 
+/// A folder Sue made by itself (Confirm selection) that the Layer palette
+/// does not list: its layers show in its place (`Bool`).
+pub const HIDDEN_GROUP: &str = "layer.hidden_group";
+
+/// `true` for a folder the Layer palette does not list.
+#[must_use]
+pub fn is_hidden_group(arena: &Arena, id: EntityId) -> bool {
+    arena
+        .get_by_id(id)
+        .ok()
+        .and_then(|entity| entity.property(HIDDEN_GROUP))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
 /// `true` for a layer folder: a `sue.folder` in a picture's stack.
 #[must_use]
 pub fn is_folder(arena: &Arena, id: EntityId) -> bool {

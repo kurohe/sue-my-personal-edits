@@ -4077,3 +4077,6 @@ omni-mode = Mode
 omni-mode-lines = Lines
 omni-mode-quad = Quad perspective
 drag-lay-omni-quad = Drag a box to lay four rulers. Drag its corners into perspective: where opposite sides meet predicts the horizon. Strokes head for those points.
+studio-figure = Figure
+confirm-selection = Confirm selection
+selection-layer-name = Selection

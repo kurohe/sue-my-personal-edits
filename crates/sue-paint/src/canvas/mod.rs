@@ -196,11 +196,11 @@ impl SuePaint {
                 )
             });
             // The corners belong to the sub tool that started them.
-            let owner = self.polyline_for.unwrap_or((Tool::Select, 3));
+            let owner = self.polyline_for.unwrap_or((Tool::Figure, crate::tools::POLYLINE));
             let now = (self.toolbox.tool(), self.toolbox.current().mode);
             let least = if owner.0 == Tool::Figure { 2 } else { 3 };
             if enter && self.polyline.len() >= least {
-                self.finish_corners(self.select_op, cx);
+                self.finish_corners(cx);
             } else if escape || now != owner {
                 self.polyline.clear();
                 self.polyline_for = None;
@@ -214,23 +214,6 @@ impl SuePaint {
             let elsewhere = self.picture() != Some(bend.picture);
             if escape || elsewhere || now != (Tool::Figure, crate::tools::CURVE) {
                 self.figure_draft.bend = None;
-            }
-        }
-        if let Some(turn) = &self.select_turn {
-            // A selection waiting for its angle: Esc, another sub tool or
-            // another picture drops it; Enter fixes it as it was dragged.
-            let (escape, enter) = ui.input(|input| {
-                (
-                    input.key_pressed(Key::Escape),
-                    input.key_pressed(Key::Enter),
-                )
-            });
-            let now = (self.toolbox.tool(), self.toolbox.current().mode);
-            let elsewhere = self.picture() != Some(turn.picture);
-            if enter && !elsewhere {
-                self.fix_select_turn(None, size);
-            } else if escape || elsewhere || now.0 != Tool::Select || !matches!(now.1, 0 | 1) {
-                self.select_turn = None;
             }
         }
         if !self.curve_points.is_empty() {

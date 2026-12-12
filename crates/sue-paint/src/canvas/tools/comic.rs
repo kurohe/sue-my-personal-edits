@@ -18,7 +18,7 @@ impl SuePaint {
         sub: SubTool,
         cx: &mut AppletContext<'_>,
     ) {
-        let Press { p, op, .. } = *press;
+        let Press { p, .. } = *press;
         let tool = Tool::Balloon;
         if sub.mode == crate::comic::BALLOON_PEN {
             self.gesture = Some(Gesture::Outline {
@@ -29,7 +29,6 @@ impl SuePaint {
             self.gesture = Some(Gesture::Shape {
                 tool,
                 sub: Box::new(sub),
-                op,
                 from: p,
                 to: p,
             });

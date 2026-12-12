@@ -388,47 +388,6 @@ fn show_rulers(paint: &mut SuePaint, _: &mut AppletContext<'_>, _: Call<'_>) {
     }
 }
 
-/// A concentric circle ruler in the middle of the canvas, picked and shown.
-fn middle_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>) {
-    let Some(picture) = paint.picture() else {
-        return;
-    };
-    let Some(size) = cx
-        .world
-        .arena
-        .get_by_id(picture)
-        .ok()
-        .and_then(picture::size)
-    else {
-        return;
-    };
-    let middle = [size[0] as f32 / 2.0, size[1] as f32 / 2.0];
-    let special = crate::rulers::Special::Concentric(middle);
-    let (key, text, label, mode) = (
-        crate::rulers::SPECIAL,
-        Some(special.to_text()),
-        tr!("create-concentric-circle-ruler"),
-        2,
-    );
-    if SuePaint::apply(
-        cx,
-        crate::rulers::edit_shown(&cx.world.arena, picture, key, text, &label),
-    ) {
-        paint.pick_ruler(mode);
-        if mode == 2 {
-            paint.toolbox.current_mut().kind = 2;
-        }
-        if let Some(doc) = paint.doc_mut() {
-            doc.ruler_on = true;
-            doc.show_rulers = true;
-        }
-    }
-}
-
-fn circle_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
-    middle_ruler(paint, cx);
-}
-
 fn delete_ruler(paint: &mut SuePaint, cx: &mut AppletContext<'_>, _: Call<'_>) {
     let Some(picture) = paint.picture() else {
         return;
@@ -1246,12 +1205,6 @@ pub(super) const COMMANDS: &[Command<SuePaint>] = &[
     c("layer.ruler.show", "show-ruler", show_rulers)
         .icon("tool-ruler")
         .state(show_rulers_state),
-    c(
-        "layer.ruler.circle",
-        "create-concentric-circle-ruler",
-        circle_ruler,
-    )
-    .icon("tool-ruler"),
     // Ruler/Frame's frame commands (FGV-1), on the panels the Object
     // tool picked.
     c(
